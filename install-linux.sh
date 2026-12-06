@@ -26,7 +26,7 @@
 # installer too (and the other way round).
 
 set -u
-VERSION="1.5.1"
+VERSION="1.6.0"
 UA="Octo-Installer"
 OCTOGIT="https://octowow.st/git/api/v1/repos/"
 GHAPI="https://api.github.com/repos/"
@@ -390,6 +390,41 @@ vanillafixes() {
   CHANGED=$((CHANGED + 1))
 }
 
+# ---- (1.6.0, 6 Dec 2026) pfUI Octo's raid marks over heads. The game draws the mark over a head itself (nameplates
+# off) from Interface\TargetingFrame\UI-RaidTargetingIcons.blp, which pfUI can't reach. installer/RaidMarks.mpq has
+# pfUI Octo's Relics marks as that file; it goes in as Data/patch-!.mpq (loads before the letter patches). Same
+# pin as the Windows installer; next to this script, else from the repository (bash <(curl ...)), checked by hash.
+# A patch-!.mpq that isn't ours is left alone. Deleting it gives the game's own marks back.
+MARKSMPQ="patch-!.mpq"
+MARKSSHA="a5651211d20d69267223fa35332966da827f03147f461bfe9152a981c6695bea"
+MARKSOLD=""   # earlier shipped versions' hashes, space separated (replaced without asking)
+MARKSURL="https://raw.githubusercontent.com/bdot89/OctoInstaller/main/installer/RaidMarks.mpq"
+raid_marks() {
+  local here src data dst have
+  here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+  src="$here/installer/RaidMarks.mpq"
+  data=$(ci_child "$GAME" Data)
+  [ -d "$data" ] || { say dim "Raid marks over heads: no Data folder in the game folder - skipped."; return; }
+  dst="$data/$MARKSMPQ"
+  if [ -f "$dst" ]; then
+    have=$(sha_of "$dst")
+    [ "$have" = "$MARKSSHA" ] && return
+    case " $MARKSOLD " in
+      *" $have "*) ;;
+      *) say warn "Raid marks over heads: Data/$MARKSMPQ is there but isn't ours - left alone (pfUI Octo's marks over heads not put in)."; return ;;
+    esac
+  fi
+  if [ $CHECK = 1 ]; then say info "Raid marks over heads: pfUI Octo's marks (Data/$MARKSMPQ) would be put in, so they show without nameplates too."; return; fi
+  if [ ! -f "$src" ]; then
+    src="$TMP/RaidMarks.mpq"
+    fetch "$MARKSURL" "$src" || { say warn "Raid marks over heads: not done - $(why)"; return; }
+  fi
+  pinned "$src" "$MARKSSHA" || { refused "Raid marks over heads" "$src" "$MARKSSHA"; return; }
+  cp "$src" "$dst" || { say warn "Raid marks over heads: couldn't copy it into $data."; return; }
+  say good "Raid marks over heads: pfUI Octo's marks put in (Data/$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back."
+  CHANGED=$((CHANGED + 1))
+}
+
 # ---- the addon that comes with a DLL, into Interface/AddOns
 install_addon() { # index from-dir
   local i=$1 addon=${D_ADDON[i]} toc src dst rel f t ver label mine there=0 differ=0
@@ -589,6 +624,7 @@ if [ $FRESH = 1 ]; then
   if [ $CHECK = 1 ]; then say info "dlls.txt: none yet - would be made."; else say good "dlls.txt: none yet - making it."; fi
 fi
 vanillafixes
+raid_marks
 for ((i = 0; i < N; i++)); do
   [ "${PICK[i]}" = 1 ] && [ "${D_KIND[i]}" != helper ] || continue
   say dim "Getting ${D_NAME[i]}..."

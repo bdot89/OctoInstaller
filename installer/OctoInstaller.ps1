@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.5.2"
+$VERSION = "2.6.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -676,6 +676,36 @@ function Set-DxvkConf([string]$game, [bool]$check, $say) {
   return $true
 }
 
+# (2.6.0, 6 Dec 2026, user: the mark over a head is "the wrong picture" with nameplates off.) The game draws that
+# raid mark itself from Interface\TargetingFrame\UI-RaidTargetingIcons.blp (only patch.MPQ has it), so pfUI Octo's
+# Art page can't reach it. installer\RaidMarks.mpq holds pfUI Octo's Relics marks as that file (made by pfUI's
+# tools\MakeMarkMpq); it goes in as Data\patch-!.mpq (a symbol name: loads before the letter patches, so it never
+# hides anything of theirs). Pinned by SHA-256; a patch-!.mpq that isn't one of ours is left alone. Deleting the
+# file gives the game's own marks back. The game reads Data only when it starts.
+$MARKSMPQ = "patch-!.mpq"
+$MARKSSHA = "A5651211D20D69267223FA35332966DA827F03147F461BFE9152A981C6695BEA"
+$MARKSOLD = @()   # earlier shipped versions' hashes (replaced without asking)
+function Install-RaidMarks([string]$game, [bool]$check, $say) {
+  $src = Join-Path $PSScriptRoot "RaidMarks.mpq"
+  if (-not (Test-Path $src)) { & $say "Raid marks over heads: RaidMarks.mpq is not next to the installer - skipped." "dim"; return $false }
+  if ((Get-Sha $src) -ne $MARKSSHA) { $script:refused++; & $say "Raid marks over heads: RaidMarks.mpq is not the tested file - REFUSED, not put in." "bad"; return $false }
+  $data = Join-Path $game "Data"
+  if (-not (Test-Path $data)) { & $say "Raid marks over heads: no Data folder in the game folder - skipped." "dim"; return $false }
+  $dst = Join-Path $data $MARKSMPQ
+  if (Test-Path -LiteralPath $dst) {
+    $have = Get-Sha $dst
+    if ($have -eq $MARKSSHA) { return $false }
+    if ($MARKSOLD -notcontains $have) {
+      & $say "Raid marks over heads: Data\$MARKSMPQ is there but isn't ours - left alone (pfUI Octo's marks over heads not put in)." "warn"
+      return $false
+    }
+  }
+  if ($check) { & $say "Raid marks over heads: pfUI Octo's marks (Data\$MARKSMPQ) would be put in, so they show without nameplates too." "info"; return $false }
+  Copy-Item -LiteralPath $src -Destination $dst -Force
+  & $say "Raid marks over heads: pfUI Octo's marks put in (Data\$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back." "good"
+  return $true
+}
+
 # ------------------------------------------------------------------ PC report for pfUI Octo (2.3.0)
 # (5 Dec 2026, user: "recommended PC setup for the best FPS in the performance tab ... it detects your gfx card and if
 # you are on windows or not ... tell them if it detects a wrong setting".) The game's Lua can't see the graphics card or
@@ -969,6 +999,8 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
     if (@(Install-VanillaFixes $game $temp $check $say)[-1] -eq $true) { $changed++ }
     try { if (@(Set-DxvkConf $game $check $say)[-1] -eq $true) { $changed++ } }
     catch { & $say ("Could not change dxvk.conf: {0}" -f $_.Exception.Message) "dim" }
+    try { if (@(Install-RaidMarks $game $check $say)[-1] -eq $true) { $changed++ } }
+    catch { & $say ("Could not put the raid marks in: {0}" -f $_.Exception.Message) "dim" }
     $ownChanged = $false
     foreach ($d in $picked) {
       if ($d.Helper) { [void]$later.Add($d); continue }
