@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.6.0"
+$VERSION = "2.7.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -620,6 +620,15 @@ function Test-Removed([string]$game, $files, $say) {
 # (1.3.0) a "Play OctoWoW" desktop shortcut that starts the game through VanillaFixes.exe (it finds WoW.exe in
 # its own folder - nothing has to be dragged onto it). Starting WoW.exe itself loads no DLLs.
 # $script:DESKTOP can be set for tests. Returns $true when it made or fixed the shortcut.
+# (2.7.0, 6 Dec 2026, user: raid marks over heads must follow the set picked in pfUI Octo's menu) the shortcut runs
+# <game>\Play OctoWoW.cmd: pfUI Octo's tools\Sync-RaidMarks.ps1 first (puts the picked set in as Data\patch-!.mpq - the
+# game reads Data only when it starts), then VanillaFixes.exe. Without pfUI Octo it just starts the game.
+$PLAYCMD = @'
+@echo off
+rem Octo Installer: starts OctoWoW. pfUI Octo's raid marks over heads follow the set picked in its menu first.
+if exist "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" -Quiet
+start "" "%~dp0VanillaFixes.exe"
+'@
 function New-PlayShortcut([string]$game, [bool]$check, $say) {
   $vf = Join-Path $game "VanillaFixes.exe"
   if (-not (Test-Path $vf)) { return $false }
@@ -627,14 +636,19 @@ function New-PlayShortcut([string]$game, [bool]$check, $say) {
   if (-not $desk) { $desk = [Environment]::GetFolderPath("Desktop") }
   if (-not $desk -or -not (Test-Path $desk)) { return $false }
   $lnk = Join-Path $desk "Play OctoWoW.lnk"
+  $cmd = Join-Path $game "Play OctoWoW.cmd"
+  $cmdText = $PLAYCMD.Replace("`r`n", "`n").Replace("`n", "`r`n")
+  $cmdOk = (Test-Path -LiteralPath $cmd) -and ([IO.File]::ReadAllText($cmd) -eq $cmdText)
   $sh = New-Object -ComObject WScript.Shell
-  if (Test-Path $lnk) {
+  if ((Test-Path $lnk) -and $cmdOk) {
     $old = $sh.CreateShortcut($lnk)
-    if ($old.TargetPath -ieq $vf) { return $false }
+    if ($old.TargetPath -ieq $cmd) { return $false }
   }
-  if ($check) { & $say "Desktop shortcut ""Play OctoWoW"" (starts the game through VanillaFixes): would be made." "info"; return $false }
+  if ($check) { & $say "Desktop shortcut ""Play OctoWoW"" (puts pfUI Octo's picked raid marks in, then starts the game through VanillaFixes): would be made." "info"; return $false }
+  [IO.File]::WriteAllText($cmd, $cmdText)
   $s = $sh.CreateShortcut($lnk)
-  $s.TargetPath = $vf
+  $s.TargetPath = $cmd
+  $s.WindowStyle = 7
   $s.WorkingDirectory = $game
   $wow = Join-Path $game "WoW.exe"
   if (Test-Path $wow) { $s.IconLocation = "$wow,0" }
@@ -686,6 +700,15 @@ $MARKSMPQ = "patch-!.mpq"
 $MARKSSHA = "A5651211D20D69267223FA35332966DA827F03147F461BFE9152A981C6695BEA"
 $MARKSOLD = @()   # earlier shipped versions' hashes (replaced without asking)
 function Install-RaidMarks([string]$game, [bool]$check, $say) {
+  # (2.7.0) with pfUI Octo 1.4.25+ in the game: its own Sync-RaidMarks.ps1 puts in the set picked in its menu
+  $sync = Join-Path $game "Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1"
+  if (Test-Path -LiteralPath $sync) {
+    $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $sync, "-GameDir", $game)
+    if ($check) { $a += "-Check" }
+    $lines = @(& powershell @a 2>&1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+    foreach ($l in $lines) { & $say $l $(if ($l -match "isn't ours|missing|skipped") { "warn" } elseif ($l -match "put in|taken out") { "good" } else { "info" }) }
+    return [bool]($lines | Where-Object { $_ -match "put in \(|taken out," -and $_ -notmatch "would" })
+  }
   $src = Join-Path $PSScriptRoot "RaidMarks.mpq"
   if (-not (Test-Path $src)) { & $say "Raid marks over heads: RaidMarks.mpq is not next to the installer - skipped." "dim"; return $false }
   if ((Get-Sha $src) -ne $MARKSSHA) { $script:refused++; & $say "Raid marks over heads: RaidMarks.mpq is not the tested file - REFUSED, not put in." "bad"; return $false }
