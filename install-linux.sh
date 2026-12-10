@@ -392,7 +392,7 @@ mkdir -p "$TMP" || die "can't write in $GAME. Is it your folder? (Check its owne
 trap 'rm -rf "$TMP"' EXIT
 ERRF="$TMP/curl-error.txt"
 STAMP=$(date +%Y%m%d-%H%M%S)
-CHANGED=0; LISTCHANGED=0; REFUSED=0
+CHANGED=0; LISTCHANGED=0; REFUSED=0; MISSED=""
 echo
 
 backup() { # file [subfolder name] -> copied into DLL-backups
@@ -529,24 +529,35 @@ install_extras() { # index pkg -> 0 when something was (or would be) put in
   return $did
 }
 
-# ---- install / update one DLL
+# a release's page as the API gives it, into JSON. (1.7.0) GitHub answers 403 after 60 questions an hour from one address
+# (shared ones too): then the same file links from the release's own web page
+release_json() { # index
+  local i=$1 api=${D_API[$1]:-$GHAPI} u
+  JSON=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "$api${D_SRC[i]}/releases/tags/${D_TAG[i]}" 2>"$ERRF") && return 0
+  [ "$api" = "$GHAPI" ] || return 1
+  u=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "https://github.com/${D_SRC[i]}/releases/expanded_assets/${D_TAG[i]}" 2>/dev/null |
+    grep -o 'href="/[^"]*/releases/download/[^"]*"' | sed 's/^href="//; s/"$//')
+  [ -n "$u" ] || return 1
+  JSON="\"tag_name\": \"${D_TAG[i]}\"
+$(printf '%s\n' "$u" | sed 's|^|"browser_download_url": "https://github.com|; s|$|"|')"
+}
+# ---- install / update one DLL (3 = could not be downloaded)
 install_one() { # index
-  local line i=$1 name=${D_NAME[i]} file=${D_FILE[i]} got pkg="" tag="" bydate=1 inside api url zip u b t same label result=same
+  local line i=$1 name=${D_NAME[i]} file=${D_FILE[i]} got pkg="" tag="" bydate=1 inside url zip u b t same label result=same
   got="$TMP/$file"
   case "${D_KIND[i]}" in
     url)
       tag=${D_TAG[i]}
-      fetch "${D_SRC[i]}" "$got" || { say warn "$name: skipped - $(why)"; return; } ;;
+      fetch "${D_SRC[i]}" "$got" || { say warn "$name: skipped - $(why)"; return 3; } ;;
     archive)
       tag=${D_TAG[i]}
       pkg="$TMP/$name"
-      get_zip "${D_SRC[i]}" "$pkg" || { say warn "$name: skipped - $(why)"; return; }
+      get_zip "${D_SRC[i]}" "$pkg" || { say warn "$name: skipped - $(why)"; return 3; }
       inside=$(find_ci_r "$pkg" "$file"); [ -n "$inside" ] && cp "$inside" "$got" ;;
     release)
-      api=${D_API[i]:-$GHAPI}
       # (1.5.0) the pinned release, by its tag - never "the newest"
-      JSON=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "$api${D_SRC[i]}/releases/tags/${D_TAG[i]}" 2>"$ERRF") || {
-        say warn "$name: couldn't reach its download page ($(why)). Check your internet and try again."; return; }
+      release_json "$i" || {
+        say warn "$name: couldn't reach its download page ($(why)). Check your internet and try again."; return 3; }
       tag=$(json_str tag_name | head -n 1)
       if [[ ! "$tag" =~ [0-9] ]]; then
         t=$(json_str name | head -n 1); [ -n "$t" ] && tag=$(printf '%s' "$t" | sed "s/^$name[[:space:]]*//")
@@ -558,18 +569,18 @@ install_one() { # index
         [ "$b" = "$(lower "$file")" ] && { url=$u; break; }
         [ -z "$zip" ] && [[ "$b" == *.zip ]] && [[ "$b" != *symbol* ]] && zip=$u
       done < <(json_str browser_download_url)
-      if [ -z "$url" ] && [ -z "$zip" ]; then say warn "$name $tag: the release has no $file - left as it is."; return; fi
+      if [ -z "$url" ] && [ -z "$zip" ]; then say warn "$name $tag: the release has no $file - left as it is."; return 3; fi
       if [ -n "$url" ]; then
-        fetch "$url" "$got" || { say warn "$name $tag: skipped - $(why)"; return; }
+        fetch "$url" "$got" || { say warn "$name $tag: skipped - $(why)"; return 3; }
       else
         pkg="$TMP/$name"
-        get_zip "$zip" "$pkg" || { say warn "$name $tag: skipped - $(why)"; return; }
+        get_zip "$zip" "$pkg" || { say warn "$name $tag: skipped - $(why)"; return 3; }
         inside=$(find_ci_r "$pkg" "$file"); [ -n "$inside" ] && cp "$inside" "$got"
       fi ;;
   esac
   label=$(printf '%s %s' "$name" "$tag" | sed 's/[[:space:]]*$//')
-  [ -f "$got" ] || { say warn "$label: the download has no $file - left as it is."; return; }
-  is_dll "$got" || { say warn "$label: the download is not a DLL - left as it is."; return; }
+  [ -f "$got" ] || { say warn "$label: the download has no $file - left as it is."; return 3; }
+  is_dll "$got" || { say warn "$label: the download is not a DLL - left as it is."; return 3; }
   # (1.5.0) the exact file that was tested, or nothing
   pinned "$got" "${D_SHA[i]}" || { refused "$label" "$got" "${D_SHA[i]:-(no pin)}"; return; }
 
@@ -665,6 +676,7 @@ for ((i = 0; i < N; i++)); do
   [ "${PICK[i]}" = 1 ] && [ "${D_KIND[i]}" != helper ] || continue
   say dim "Getting ${D_NAME[i]}..."
   install_one "$i"
+  [ $? = 3 ] && MISSED="$MISSED${MISSED:+, }${D_NAME[i]}"
 done
 # (DucielPerf) the dlls.txt lines a picked DLL replaces go (the files stay, so putting a line back undoes it)
 DP_PICKED=0
@@ -834,6 +846,8 @@ if [ $REFUSED -gt 0 ]; then
   say bad "Not finished: $REFUSED download(s) REFUSED (in red above) - not the files that were tested, so they were not put in. The author's release has changed since this version of the tool: get the newest Octo Installer, or tell us on the OctoWoW Discord."
   exit 1
 fi
+# (1.7.0) it used to end with "nothing to do" when the downloads had failed
+if [ $CHECK = 1 ] && [ -n "$MISSED" ]; then echo; say warn "Check done - nothing was changed. Could not look up: $MISSED. Try again later."; exit 1; fi
 if [ $CHECK = 1 ]; then echo; say info "Check done - nothing was changed."; exit 0; fi
 # anything that went in and is gone again
 gone=()
@@ -898,6 +912,10 @@ mkdir -p "$(dirname "$MEMO")" 2>/dev/null && printf '%s\n' "$GAME" >"$MEMO"
 echo
 if [ ${#gone[@]} -gt 0 ]; then
   say bad "Not finished: missing from the game folder: ${gone[*]}. See the lines above, then run this again."
+  exit 1
+fi
+if [ -n "$MISSED" ]; then
+  say bad "Not finished: could not download $MISSED (see the lines above). What you had is still in place. Run this again later."
   exit 1
 fi
 how="From now on start the game through VanillaFixes.exe (OctoLauncher's Play with vanillaFixes on, or Play OctoWoW) - never WoW.exe itself, which loads no DLLs."

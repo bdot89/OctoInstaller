@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.7.1"
+$VERSION = "2.8.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1018,6 +1018,7 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
   New-Item -ItemType Directory -Path $temp | Out-Null
   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
   $changed = 0
+  $missed = @()   # (2.8.0) could not be downloaded: said at the end, never "nothing to do"
   $later = New-Object System.Collections.ArrayList
   try {
     if (@(Install-VanillaFixes $game $temp $check $say)[-1] -eq $true) { $changed++ }
@@ -1031,11 +1032,12 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
       & $say ("Getting {0}..." -f $d.Name) "dim"
       # (2.5.0) your own DLL: where its link points now (the newest release, the file, the zip)
       if ($d.Own) {
-        try { Resolve-OwnDll $d } catch { & $say ("{0}: skipped - {1}" -f $d.Name, (Get-WebWhy $_ $d)) "warn"; continue }
+        try { Resolve-OwnDll $d } catch { & $say ("{0}: skipped - {1}" -f $d.Name, (Get-WebWhy $_ $d)) "warn"; $missed += $d.Name; continue }
       }
       $script:gotSha = ""
       $r = @(Install-One $d $game $lines $temp $stamp $check $say)
       if ($r.Count -gt 0 -and $r[$r.Count - 1] -eq "changed") { $changed++ }
+      if ($r.Count -gt 0 -and $r[-1] -eq "skipped") { $missed += $d.Name }
       if ($d.Own -and -not $check -and $script:gotSha -and $r[-1] -ne "skipped") {
         $d.Sha256, $d.Installed, $ownChanged = $script:gotSha, $d.Tag, $true
       }
@@ -1105,9 +1107,11 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
   if ($script:refused -gt 0) {
     return ("Not finished: {0} download(s) REFUSED (in red above) - not the files that were tested, so they were not put in. The author's release has changed since this version of the tool: get the newest Octo Installer, or tell us on the OctoWoW Discord." -f $script:refused)
   }
+  if ($check -and $missed.Count -gt 0) { return ("Check done - nothing was changed. Could not look up: {0} (see the lines above). Try again later." -f ($missed -join ", ")) }
   if ($check) { return "Check done - nothing was changed." }
   $gone = @(Test-Removed $game @($picked | ForEach-Object { $_.File }) $say)[-1]
   if ($gone -gt 0) { return "Not finished: your antivirus removed some files (named above). Restore them, then press Install / update again." }
+  if ($missed.Count -gt 0) { return ("Not finished: could not download {0} (see the lines above). What you had is still in place. Try again later." -f ($missed -join ", ")) }
   $how = "From now on start the game with OctoLauncher's Play (its vanillaFixes mod on) or the ""Play OctoWoW"" desktop shortcut (= VanillaFixes.exe) - never WoW.exe itself, which loads no DLLs."
   if ($changed -gt 0 -or $script:listChanged -or $made) {
     return "Done! $how If it won't start, copy the old DLL back from the DLL-backups folder, or put dlls.txt.pfui-backup back as dlls.txt."

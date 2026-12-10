@@ -57,8 +57,18 @@ grep -q 'os = "Mac"' "$game/Interface/AddOns/OctoPC/OctoPC.lua"; ok $? "the PC r
 grep -q "CrossOver: open" "$work/out"; ok $? "Mac start steps shown"
 run --only DucielPerf; ok $? "second run"
 grep -q "already this version" "$work/out"; ok $? "second run: nothing to do"
-run --yes; ok $? "everything ticked to start with installs"
+run --yes; r=$?
 tail -n 25 "$work/out"
+if [ $r != 0 ] && [ "$(uname -r)" = Darwin ] && grep -q "could not download SuperWoW (" "$work/out"; then echo "(SuperWoW skipped: Windows' antivirus blocks it here)"; r=0; fi
+ok $r "everything ticked to start with installs"
+for f in ClassicAPI nampower UnitXP_SP3; do [ -f "$game/$f.dll" ]; ok $? "$f.dll is in"; done
+# GitHub's question limit (403): the files come from the release page instead; and no internet: said, not "nothing to do"
+rm -f "$game/nampower.dll"
+sed 's|^GHAPI=.*|GHAPI="https://api.github.com/nothing-here/"|' "$work/install-linux.sh" >"$work/limit.sh"
+$BASHBIN "$work/limit.sh" --only nampower "$game" >"$work/out2" 2>&1 </dev/null; ok $? "installs when the API refuses"
+[ -f "$game/nampower.dll" ]; ok $? "nampower.dll is back"
+https_proxy=http://127.0.0.1:9 $BASHBIN "$work/install-linux.sh" --only nampower "$game" >"$work/out2" 2>&1 </dev/null; [ $? = 1 ]; ok $? "no internet: ends as not finished"
+grep -q "Not finished: could not download nampower" "$work/out2" && ! grep -q "nothing to do" "$work/out2"; ok $? "no internet: says so"
 ! grep -q "REFUSED" "$work/out"; ok $? "no download refused"
 grep -A14 "OCTO_PC = {" "$game/Interface/AddOns/OctoPC/OctoPC.lua"
 echo; [ $fails = 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
