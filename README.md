@@ -103,7 +103,7 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 
 | DLL | What it does | Used by |
 | --- | --- | --- |
-| **[DucielPerf](https://octowow.st/git/Hapto/DucielPerf)** (PRIORITY, first) | Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground. And the speed DLL for OctoWoW: fast loading screens, no freezes, crash fixes. Takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave `dlls.txt`) | BigWigs, pfUI Octo |
+| **[DucielPerf](https://git.duciel.dev/duciel/DucielPerf)** (PRIORITY, first) | Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground. And the speed DLL for OctoWoW: fast loading screens, no freezes, crash fixes. Takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave `dlls.txt`) | BigWigs, pfUI Octo |
 | [ClassicAPI](https://github.com/brues-code/ClassicAPI) | Newer game functions for add-ons: auras, casts, items, loot, the combat log | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras |
 | [SuperWoW](https://github.com/balakethelock/SuperWoW) | Unit GUIDs, cast events, focus and mouseover casting | nearly all of them |
 | [nampower](https://github.com/brues-code/nampower) | Faster spell casting (less delay between casts) and spell events for add-ons | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue |

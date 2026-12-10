@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.7.0"
+$VERSION = "2.7.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -54,8 +54,9 @@ $DLLS = @(
   # (5 Dec 2026, user: "this needs to be a prio DLL and explained it goes hand in hand with bigwigs") Hapto's DLL, the
   # one BigWigs draws its danger areas with. Its Install page: the file goes in <game>\dll\, the line is
   # dll\ducielperf.dll, and the DLLs it replaces leave dlls.txt (Replaces).
-  @{ Name = "DucielPerf"; Repo = "Hapto/DucielPerf"; Api = $OCTOGIT; Site = "octowow.st/git/"; File = "dll\ducielperf.dll"; Ours = $true; Prio = $true; Tag = "v0.9.67"
-     Sha256 = "B937B5CB046B262D83BCB4C5A59C057ABC0D1F1C66DCBE119B729583355F13C7"
+  # (10 Dec 2026) 1.0, from the author's own site: the octowow.st mirror keeps only the newest release (0.9.67 became a 404)
+  @{ Name = "DucielPerf"; Repo = "duciel/DucielPerf"; Api = "https://git.duciel.dev/api/v1/repos/"; Site = "git.duciel.dev/"; File = "dll\ducielperf.dll"; Ours = $true; Prio = $true; Tag = "v1.0"
+     Sha256 = "36A2009006A289CC40E86AD6AFADD819754E05972994BCCE0B2CE5390D8F854D"
      Replaces = @("weirdutils.dll", "weirdutils_octo.dll", "weirdutils_noperf.dll", "dll\weirdutils.dll", "worldmarkers.dll", "dll\worldmarkers.dll", "transmogfix.dll", "interact.dll", "dll\interact.dll", "perf_boost.dll")
      Used = "BigWigs (goes hand in hand with it), pfUI Octo"
      About = "Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground (fire, cones, bombs) - without it BigWigs draws nothing. And the speed DLL for OctoWoW: loading screens in about a second, no freezes when panels open, faster add-ons and nameplates, no memory clean-up stops in fights, crash fixes (pfUI Octo: Settings > Performance > DucielPerf). It takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave dlls.txt)." },

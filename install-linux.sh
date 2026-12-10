@@ -26,7 +26,7 @@
 # installer too (and the other way round).
 
 set -u
-VERSION="1.6.0"
+VERSION="1.6.1"
 UA="Octo-Installer"
 OCTOGIT="https://octowow.st/git/api/v1/repos/"
 GHAPI="https://api.github.com/repos/"
@@ -86,10 +86,11 @@ dll_path() { if [ -n "${D_DIR[$1]}" ]; then ci_path "$GAME" "${D_DIR[$1]}/${D_FI
 pin() { D_SHA[N - 1]=$1; [ $# -gt 1 ] && D_ADDONSHA[N - 1]=$2; return 0; } # the DLL's sha256 [the AddonZip's, for a plain zip file]
 # ---- used by our addons ----
 # (5 Dec 2026) Hapto's DLL: BigWigs draws its danger areas with it; replaces WeirdUtils, world markers, transmogfix, Interact
-add DucielPerf ducielperf.dll release Hapto/DucielPerf "$OCTOGIT" "" "" 1 "BigWigs (goes hand in hand with it), pfUI Octo" \
+# (10 Dec 2026) 1.0, from the author's own site: the octowow.st mirror keeps only the newest release (0.9.67 became a 404)
+add DucielPerf ducielperf.dll release duciel/DucielPerf "https://git.duciel.dev/api/v1/repos/" "" "" 1 "BigWigs (goes hand in hand with it), pfUI Octo" \
   "Goes hand in hand with BigWigs: draws its danger areas on the ground (without it BigWigs draws nothing). Also crash fixes and a faster game; takes over WeirdUtils, world markers, the transmog fix and Interact." \
-  "" "https://octowow.st/git/Hapto/DucielPerf" v0.9.67
-pin b937b5cb046b262d83bcb4c5a59c057abc0d1f1c66dcbe119b729583355f13c7
+  "" "https://git.duciel.dev/duciel/DucielPerf" v1.0
+pin 36a2009006a289cc40e86ad6afadd819754e05972994bcce0b2ce5390d8f854d
 subdir dll
 replaces weirdutils.dll weirdutils_octo.dll weirdutils_noperf.dll 'dll\weirdutils.dll' worldmarkers.dll 'dll\worldmarkers.dll' transmogfix.dll interact.dll 'dll\interact.dll' perf_boost.dll
 add ClassicAPI ClassicAPI.dll release brues-code/ClassicAPI "" "" "" 1 \
