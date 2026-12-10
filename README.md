@@ -107,7 +107,7 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 | [ClassicAPI](https://github.com/brues-code/ClassicAPI) | Newer game functions for add-ons: auras, casts, items, loot, the combat log | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras |
 | [SuperWoW](https://github.com/balakethelock/SuperWoW) | Unit GUIDs, cast events, focus and mouseover casting | nearly all of them |
 | [nampower](https://github.com/brues-code/nampower) | Faster spell casting (less delay between casts) and spell events for add-ons | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue |
-| [UnitXP_SP3](https://github.com/brues-code/UnitXP_SP3) | Distances, line of sight, better camera and targeting options | pfUI Octo, WhoDidIt |
+| [UnitXP_SP3](https://github.com/brues-code/UnitXP_SP3) | Distances, line of sight, camera, weather, targeting keys and a frame rate cap (its settings add-on is built in: an old `UnitXP_SP3_Addon` folder can go) | pfUI Octo, WhoDidIt |
 | [WeirdUtils](https://codeberg.org/MarcelineVQ/WeirdUtils) | Optional (unticked to start with). World markers, minimap icons, a transmog fix, a bigger cursor and more | optional for pfUI Octo, OctoBG |
 
 ## Optional extras (unticked)
@@ -156,7 +156,7 @@ The tool never takes "the newest release". Each DLL is pinned to **one release t
 | ClassicAPI | v1.23.9 |
 | SuperWoW | tag `Release` (2.2) |
 | nampower | v5.0.0 |
-| UnitXP_SP3 | v90 |
+| UnitXP_SP3 | v93 |
 | WeirdUtils | v0.7.1, `weirdutils_noperf.dll` (Codeberg) |
 | DmorphHelper | the copy inside your DmorphOcto (nothing downloaded) |
 | AuctionQueryThrottle | v1.2.0 |

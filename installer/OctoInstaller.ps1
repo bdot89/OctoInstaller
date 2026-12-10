@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.8.0"
+$VERSION = "2.8.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -73,10 +73,10 @@ $DLLS = @(
      Sha256 = "2CB9D86D312554C7EE2F790CC6FE6C4368081E4B5543624E2594730D0F53A3F6"
      Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue"
      About = "Faster spell casting (less delay between casts) and spell events for add-ons." },
-  @{ Name = "UnitXP_SP3"; Repo = "brues-code/UnitXP_SP3"; File = "UnitXP_SP3.dll"; Ours = $true; Tag = "v90"
-     Sha256 = "1D1A622FC4FD74864BDD5AA29D8C4ED2DD5CBB0340F978CBF4DACA815235D10A"
+  @{ Name = "UnitXP_SP3"; Repo = "brues-code/UnitXP_SP3"; File = "UnitXP_SP3.dll"; Ours = $true; Tag = "v93"
+     Sha256 = "72900F2FADCFAAB310DE82FB48724766B5D064C54891E485128C402C74BBE44A"
      Used = "pfUI Octo, WhoDidIt"
-     About = "Distances, line of sight and better camera / targeting options." },
+     About = "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." },
   # (2.0.0, user: "weirdutils should be unchecked as standard and said its optional for pfui") Optional = listed
   # with ours but not ticked to start with
   @{ Name = "WeirdUtils"; Repo = "MarcelineVQ/WeirdUtils"; File = "weirdutils_noperf.dll"; Api = "https://codeberg.org/api/v1/repos/"; Site = "codeberg.org/"; Ours = $true; Optional = $true; Tag = "v0.7.1"

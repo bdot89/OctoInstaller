@@ -29,7 +29,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.7.0"
+VERSION="1.7.1"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -115,8 +115,8 @@ add nampower nampower.dll release brues-code/nampower "" "" "" 1 \
   "Faster spell casting (less delay between casts) and spell events for add-ons." "" "https://github.com/brues-code/nampower" v5.0.0
 pin 2cb9d86d312554c7ee2f790cc6fe6c4368081e4b5543624e2594730d0f53a3f6
 add UnitXP_SP3 UnitXP_SP3.dll release brues-code/UnitXP_SP3 "" "" "" 1 "pfUI Octo, WhoDidIt" \
-  "Distances, line of sight and better camera / targeting options." "" "https://github.com/brues-code/UnitXP_SP3" v90
-pin 1d1a622fc4fd74864bdd5aa29d8c4ed2dd5cbb0340f978cbf4daca815235d10a
+  "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." "" "https://github.com/brues-code/UnitXP_SP3" v93
+pin 72900f2fadcfaab310de82fb48724766b5d064c54891e485128c402c74bbe44a
 add WeirdUtils weirdutils_noperf.dll release MarcelineVQ/WeirdUtils "https://codeberg.org/api/v1/repos/" "" "" 2 "optional for pfUI Octo, OctoBG" \
   "World markers, minimap icons, a transmog fix, a bigger cursor and more." "" "https://codeberg.org/MarcelineVQ/WeirdUtils" v0.7.1
 pin 29fb2573c899ac378a41ff52cd652ab26494d7911ce5c524ea1f49273f492e76

@@ -126,7 +126,7 @@ PINNED VERSIONS
   and nothing is copied. Plain links and repository downloads are pinned to one
   commit and the file's own SHA-256. Checked 25 Nov 2026:
     ClassicAPI v1.23.9          SuperWoW tag "Release" (2.2)   nampower v5.0.0
-    UnitXP_SP3 v90              WeirdUtils v0.7.1 (noperf)     AuctionQueryThrottle v1.2.0
+    UnitXP_SP3 v93              WeirdUtils v0.7.1 (noperf)     AuctionQueryThrottle v1.2.0
     Interact v1.0.4             LockPort commit 9227c16        OctoBus (ZepSense) 1.3.1
     TotemCircles v0.5           WoWTranslate v1.5
     WowPresence v1.3            VanillaFixes v1.5.3
