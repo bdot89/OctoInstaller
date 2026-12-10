@@ -3,7 +3,7 @@
 <p align="center">
   <a href="https://github.com/bdot89/OctoInstaller/releases/latest"><img src="https://img.shields.io/github/v/release/bdot89/OctoInstaller?label=download&style=for-the-badge&color=50dc78" alt="Download"></a>
   <img src="https://img.shields.io/badge/WoW-1.12.1%20%C2%B7%20OctoWoW-9a6bff?style=for-the-badge" alt="WoW 1.12.1 OctoWoW">
-  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-33b3ff?style=for-the-badge" alt="Windows and Linux">
+  <img src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux%20%C2%B7%20Mac-33b3ff?style=for-the-badge" alt="Windows, Linux and Mac">
   <img src="https://img.shields.io/badge/price-free-33ffcc?style=for-the-badge" alt="Free">
 </p>
 
@@ -48,7 +48,7 @@
 ## 🔌 DLLs tab
 
 It puts in the client DLLs you don't have yet, and brings the ones you have up to the tested version, straight from their authors' release pages. Every DLL is **pinned**: one release, checked by its SHA-256 (see [Pinned versions](#pinned-versions)). Run it again any time to update.
-**On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal command does the same.
+**On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal command does the same. **On a Mac?** See [Mac](#mac-crossover-whisky-wine).
 
 ## Fresh install: the whole setup, step by step
 
@@ -257,6 +257,26 @@ The tool prints the right one of these for your setup when it's done.
 - No antivirus steps are needed: Linux doesn't block SuperWoW.
 - There's no AppImage on purpose. An AppImage would only wrap this same script, and the script runs on any Linux that has bash.
 - **Not tested on a real Linux PC yet.** It was tested in bash on Windows against a pretend game folder (real downloads, real installs, updates and dlls.txt). If something goes wrong, tell us on Discord.
+
+## Mac (CrossOver, Whisky, Wine)
+
+The `.bat` is Windows-only, but the Linux script also runs on a Mac, with nothing to install first. It puts the DLLs into the game folder you already play from.
+
+1. **Close the game.**
+2. Open **Terminal** (press Cmd + Space, type `Terminal`, press Enter).
+3. Paste this line and press Enter:
+
+```
+bash <(curl -fsSL https://raw.githubusercontent.com/bdot89/OctoInstaller/main/install-linux.sh)
+```
+
+4. If it asks for your OctoWoW folder, **drag the folder with `WoW.exe` in it from Finder into the Terminal window** and press Enter. (It looks in your CrossOver and Whisky bottles by itself first. If macOS asks whether Terminal may look in a folder, allow it.)
+5. Press **Enter** to install or update what is ticked. Type `c` first if you only want to check.
+6. Start the game through **`VanillaFixes.exe`**, never `WoW.exe`, or no DLL loads. If you do that already, change nothing.
+   - **CrossOver:** open the game's bottle > **Run Command** > **Browse** to `VanillaFixes.exe` in the game folder > **Save Command as a Launcher**.
+   - **Whisky:** open the bottle > **Run** > pick `VanillaFixes.exe` in the game folder.
+
+To update later, run the same line again. If something goes wrong, tell us on Discord.
 
 ## Nothing opens?
 

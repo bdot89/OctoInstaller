@@ -1,0 +1,15 @@
+# install-linux.sh on a real Mac (its own bash 3.2 and tools), into a pretend game folder
+name: Mac test
+on:
+  workflow_dispatch:
+  push:
+    paths: ["install-linux.sh", "tests/mac.sh", ".github/workflows/mac.yml"]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: /bin/bash tests/mac.sh

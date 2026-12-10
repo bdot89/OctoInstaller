@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Octo Installer for Linux (1.4.0, 20 Nov 2026) - the same install / update
+# Octo Installer for Linux and Mac (1.4.0, 20 Nov 2026) - the same install / update
 # tool as "Install or update DLLs.bat", for OctoWoW run under Wine, Proton or
-# Lutris. Needs only bash, curl and unzip. Iso on the OctoWoW Discord: "I can't
+# Lutris, or on a Mac under CrossOver, Whisky or Wine (1.7.0, 10 Dec 2026, Deathanu
+# on Discord: "is there a way to update in mac?"). Needs only bash, curl and unzip. Iso on the OctoWoW Discord: "I can't
 # run it on linux. And we have a lot of ppl on octo that runs linux".
 #
 # It does what installer/OctoInstaller.ps1 does: one pinned release from
@@ -13,7 +14,7 @@
 # dlls.txt on a fresh install, and writes dlls.txt.cache like OctoLauncher.
 # Instead of the Windows desktop shortcut it makes "Play OctoWoW.sh" in the
 # game folder plus a .desktop launcher (plain Wine only; Lutris and Steam
-# players get the steps printed instead).
+# and Mac players get the steps printed instead).
 #
 #   bash install-linux.sh                     asks for the game folder, shows the tick list
 #   bash install-linux.sh ~/Games/OctoWoW     that game folder
@@ -24,9 +25,14 @@
 #
 # If you change a DLL entry or an install rule here, change the Windows
 # installer too (and the other way round).
+# Macs have bash 3.2 and BSD tools: no "find -quit", "date -d", sha256sum, ${x,,} or
+# mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.6.1"
+VERSION="1.7.0"
+# a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
+MAC=0; OSNAME=Linux
+if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
 UA="Octo-Installer"
 OCTOGIT="https://octowow.st/git/api/v1/repos/"
 GHAPI="https://api.github.com/repos/"
@@ -53,7 +59,10 @@ ask() { # prompt -> REPLY; fails when nobody can answer (then nothing is done)
 }
 CR=$'\r'
 
-for t in curl unzip sha256sum; do
+# (a Mac has shasum, not always sha256sum)
+SHATOOL=sha256sum
+command -v sha256sum >/dev/null 2>&1 || { command -v shasum >/dev/null 2>&1 && SHATOOL="shasum -a 256"; }
+for t in curl unzip "${SHATOOL%% *}"; do
   command -v "$t" >/dev/null 2>&1 || die "this needs '$t'. Install it (for example: sudo apt install $t, sudo dnf install $t or sudo pacman -S $t; sha256sum is in coreutils) and run this again."
 done
 
@@ -153,7 +162,7 @@ lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 # what is really there ("Interface/Addons", "Nampower.dll" ...)
 ci_child() { # dir name -> the existing child with that name in any case, else dir/name
   local f=""
-  [ -d "$1" ] && f=$(find "$1" -mindepth 1 -maxdepth 1 -iname "$2" -print -quit 2>/dev/null)
+  [ -d "$1" ] && f=$(find "$1" -mindepth 1 -maxdepth 1 -iname "$2" -print 2>/dev/null | head -n 1)
   if [ -n "$f" ]; then printf '%s' "$f"; else printf '%s/%s' "$1" "$2"; fi
 }
 ci_path() { # base "a/b/c" -> base/a/b/c with each part as it is really spelled
@@ -161,7 +170,7 @@ ci_path() { # base "a/b/c" -> base/a/b/c with each part as it is really spelled
   for part in $2; do [ -n "$part" ] && p=$(ci_child "$p" "$part"); done
   printf '%s' "$p"
 }
-find_ci_r() { find "$1" -type f -iname "$2" -print -quit 2>/dev/null; } # dir name -> first file anywhere below
+find_ci_r() { find "$1" -type f -iname "$2" -print 2>/dev/null | head -n 1; } # dir name -> first file anywhere below
 
 is_dll() { # a real Windows DLL: 10 kB or more, starting with MZ
   [ -f "$1" ] || return 1
@@ -175,7 +184,7 @@ pe_date() { # the build time in the DLL's header (seconds), empty when there is 
   ts=$(od -An -t u4 -j $((pe + 8)) -N 4 "$1" 2>/dev/null | tr -d ' ')
   [ -n "$ts" ] && [ "$ts" != 0 ] && printf '%s' "$ts"
 }
-sha_of() { sha256sum "$1" 2>/dev/null | cut -d ' ' -f 1; }
+sha_of() { $SHATOOL "$1" 2>/dev/null | cut -d ' ' -f 1; }
 pinned() { # file sha256 -> 0 when the file is the tested one (no pin = refused)
   [ -n "$2" ] && [ -f "$1" ] && [ "$(sha_of "$1")" = "$(lower "$2")" ]
 }
@@ -184,7 +193,7 @@ refused() { # what path want -> the red line (and counted)
   REFUSED=$((REFUSED + 1))
   say bad "$1: REFUSED - $(basename "$2") is not the tested file (SHA-256 $(sha_of "$2"), expected $3). Left as it is."
 }
-day() { date -u -d "@$1" "+%-d %b %Y" 2>/dev/null || printf '%s' "$1"; }
+day() { date -u -d "@$1" "+%-d %b %Y" 2>/dev/null || date -u -r "$1" "+%d %b %Y" 2>/dev/null || printf '%s' "$1"; }
 
 ERRF=""
 fetch() { # url file -> 0 when downloaded; the reason is in why
@@ -238,7 +247,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-say info "${C_BOLD}Octo Installer${C_OFF}${C_INFO} v$VERSION for Linux - puts the OctoWoW client DLLs in, or brings the ones you have up to the tested versions (checked by SHA-256)."
+say info "${C_BOLD}Octo Installer${C_OFF}${C_INFO} v$VERSION for $OSNAME - puts the OctoWoW client DLLs in, or brings the ones you have up to the tested versions (checked by SHA-256)."
 
 # ------------------------------------------------------------------ the game folder
 MEMO="${XDG_CONFIG_HOME:-$HOME/.config}/octo-installer/gamedir"
@@ -255,14 +264,40 @@ find_game() {
            "$HOME/.wine/drive_c/Program Files (x86)/OctoWoW"; do
     is_game "$d" && { printf '%s' "$d"; return; }
   done
+  [ $MAC = 1 ] || return
+  # a Mac: beside the apps, then the drive C of every CrossOver bottle, Whisky bottle and Wineskin / Kegworks app
+  local c
+  for d in "$HOME/Applications/OctoWoW" "/Applications/OctoWoW" "$HOME/Library/Application Support/CrossOver/Bottles"/*/drive_c \
+           "$HOME/Library/Containers/com.isaacmarovitz.Whisky/Bottles"/*/drive_c \
+           "$HOME/Applications"/*.app/Contents/SharedSupport/prefix/drive_c "$HOME/Applications"/*/*.app/Contents/SharedSupport/prefix/drive_c \
+           /Applications/*.app/Contents/SharedSupport/prefix/drive_c; do
+    for c in "" /OctoWoW /Games/OctoWoW "/Program Files/OctoWoW" "/Program Files (x86)/OctoWoW"; do
+      is_game "$d$c" && { printf '%s' "$d$c"; return; }
+    done
+  done
 }
-[ -n "$GAME" ] || GAME=$(find_game)
+# a typed or dragged folder: a file dropped on a Terminal comes as "/My\ Games/OctoWoW " - and WoW.exe itself is fine too
+game_dir() {
+  local p=$1
+  p=$(printf '%s' "$p" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  case "$p" in "~"|"~/"*) p="$HOME${p#"~"}" ;; esac
+  if [ ! -e "$p" ]; then
+    case "$p" in
+      \'*\'|\"*\") p=${p#?}; p=${p%?} ;;
+      *) p=$(printf '%s' "$p" | sed 's/\\\(.\)/\1/g') ;;
+    esac
+  fi
+  [ -f "$p" ] && p=$(dirname "$p")
+  printf '%s' "$p"
+}
+if [ -n "$GAME" ]; then GAME=$(game_dir "$GAME"); else GAME=$(find_game); fi
+FOLDERTIP="Tab completes"; [ $MAC = 1 ] && FOLDERTIP="or drag the folder from Finder into this window"
 while ! is_game "$GAME"; do
   [ -n "$GAME" ] && say bad "No WoW.exe in $GAME."
-  ask "Your OctoWoW folder (the one with WoW.exe in it; Tab completes, Enter on nothing quits): " ||
+  ask "Your OctoWoW folder (the one with WoW.exe in it; $FOLDERTIP, Enter on nothing quits): " ||
     die "give the game folder (the one with WoW.exe in it): bash install-linux.sh /path/to/OctoWoW"
   [ -n "$REPLY" ] || exit 1
-  GAME=${REPLY/#\~/$HOME}
+  GAME=$(game_dir "$REPLY")
 done
 GAME=$(cd "$GAME" && pwd)
 say dim "Game folder: $GAME"
@@ -349,7 +384,7 @@ any=0; for ((i = 0; i < N; i++)); do [ "${PICK[i]}" = 1 ] && any=1; done
 
 # ------------------------------------------------------------------ the game must be closed
 if [ $CHECK = 0 ] && command -v pgrep >/dev/null 2>&1 && pgrep -if '[Ww][Oo][Ww]\.exe' >/dev/null 2>&1; then
-  die "the game is running. Close it completely (in Wine, Lutris or Steam), then run this again."
+  die "the game is running. Close it completely (and its Wine, Lutris, Steam or CrossOver window), then run this again."
 fi
 
 TMP="$GAME/DLL-download-$$"
@@ -480,7 +515,7 @@ install_extras() { # index pkg -> 0 when something was (or would be) put in
       fi ;;
     WowPresence)
       for p in WowPresence.exe:0 WowPresence/discord_application_id:1 WowPresence/discord_broadcast_flags:1; do
-        f=""; [ -n "$pkg" ] && f=$(find "$pkg" -type f -ipath "*/${p%:*}" -print -quit 2>/dev/null)
+        f=""; [ -n "$pkg" ] && f=$(find "$pkg" -type f -ipath "*/${p%:*}" -print 2>/dev/null | head -n 1)
         if [ -z "$f" ]; then [ "${p#*:}" = 1 ] && [ -f "$(ci_path "$GAME" "${p%:*}")" ] || say warn "WowPresence: the download has no ${p%:*} - left as it is."; continue; fi
         # (the helper program: only the tested one)
         if [ "${p%:*}" = WowPresence.exe ] && ! pinned "$f" "$WPEXE_SHA"; then refused WowPresence "$f" "$WPEXE_SHA"; continue; fi
@@ -690,8 +725,8 @@ done
 # .../drive_c/x -> C:\x, anything else -> Z:\... (Wine's Z: is /)
 winpath() {
   local p=$1
-  if [[ "$p" == */drive_c/* ]]; then p=${p#*/drive_c/}; printf 'C:\\%s' "${p//\//\\}"
-  else printf 'Z:%s' "${p//\//\\}"; fi
+  if [[ "$p" == */drive_c/* ]]; then printf 'C:\\%s' "$(printf '%s' "${p#*/drive_c/}" | tr '/' '\\')"
+  else printf 'Z:%s' "$(printf '%s' "$p" | tr '/' '\\')"; fi
 }
 if [ $CHECK = 0 ] && [ $LISTCHANGED = 1 ]; then
   [ $FRESH = 0 ] && [ ! -f "$LIST.pfui-backup" ] && cp -p "$LIST" "$LIST.pfui-backup"
@@ -735,6 +770,13 @@ how_lutris="Lutris: right-click the game > Configure > Game options > Executable
 how_steam="Steam / Proton: the non-Steam game's Properties > Target: \"$GAME/VanillaFixes.exe\", Start in: \"$GAME\"."
 play_shortcut() {
   [ -f "$(ci_child "$GAME" VanillaFixes.exe)" ] || return
+  if [ $MAC = 1 ]; then
+    say info "To load your DLLs, start the game through VanillaFixes.exe, never WoW.exe. If you do that already, change nothing. Else:"
+    say info "  CrossOver: open the game's bottle, Run Command, Browse to VanillaFixes.exe in the game folder, Save Command as a Launcher, Run."
+    say info "  Whisky: open the bottle, Run, pick VanillaFixes.exe in the game folder (pin it to keep it)."
+    say info "  Plain Wine: cd \"$GAME\" && wine VanillaFixes.exe"
+    return
+  fi
   local kind=wine
   if [[ "$GAME" == */steamapps/* ]]; then kind=steam
   elif grep -rqsF "$GAME" "$HOME/.config/lutris/games" "$HOME/.local/share/lutris/games" 2>/dev/null; then kind=lutris; fi
@@ -806,6 +848,8 @@ pc_report() {
   local dir out gpu maker drv vram osn kern cpu ram gm hz
   dir=$(ci_path "$GAME" "Interface/AddOns")/OctoPC
   mkdir -p "$dir" 2>/dev/null || return 1
+  local threads
+  threads=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)
   osn=$( (. /etc/os-release 2>/dev/null; printf '%s' "${PRETTY_NAME:-Linux}") )
   kern=$(uname -r 2>/dev/null)
   cpu=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | sed 's/.*: //')
@@ -823,15 +867,21 @@ pc_report() {
   if [ -z "$gpu" ] && command -v lspci >/dev/null 2>&1; then
     gpu=$(lspci 2>/dev/null | grep -iE 'vga|3d|display' | head -n 1 | sed 's/^[^:]*: [^:]*: //')
   fi
+  if [ $MAC = 1 ]; then
+    osn="macOS $(sw_vers -productVersion 2>/dev/null)"
+    cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null)
+    ram=$(sysctl -n hw.memsize 2>/dev/null | awk '{ printf "%d", $1 / 1073741824 + 0.5 }')
+    gpu=$(system_profiler SPDisplaysDataType 2>/dev/null | sed -n 's/.*Chipset Model: //p' | head -n 1)
+  fi
   case "$(lower "$gpu")" in
     *nvidia*|*geforce*) maker=nvidia ;; *amd*|*radeon*) maker=amd ;; *intel*) maker=intel ;; *) maker=other ;;
   esac
   gm=false; command -v gamemoderun >/dev/null 2>&1 && gm=true
   hz=""; command -v xrandr >/dev/null 2>&1 && hz=$(xrandr 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\*' | head -n 1 | cut -d. -f1)
   out="-- Written by the Octo Installer (install-linux.sh) on $(date '+%Y-%m-%d %H:%M'). Read by pfUI Octo (Settings > Performance > Best FPS for your PC)."$'\n'
-  out+="OCTO_PC = {"$'\n'"  made = $(date +%s),"$'\n'"  by = \"Octo Installer install-linux.sh\","$'\n'"  os = \"Linux\","$'\n'
+  out+="OCTO_PC = {"$'\n'"  made = $(date +%s),"$'\n'"  by = \"Octo Installer install-linux.sh\","$'\n'"  os = \"$OSNAME\","$'\n'
   out+="  osname = $(luastr "$osn"),"$'\n'"  kernel = $(luastr "$kern"),"$'\n'
-  [ -n "$cpu" ] && out+="  cpu = $(luastr "$cpu"),"$'\n'"  threads = $(nproc 2>/dev/null || echo 0),"$'\n'
+  [ -n "$cpu" ] && out+="  cpu = $(luastr "$cpu"),"$'\n'"  threads = ${threads:-0},"$'\n'
   [ -n "$ram" ] && out+="  ram = $ram,"$'\n'
   out+="  gpu = {"$'\n'
   [ -n "$gpu" ] && out+="    { name = $(luastr "$gpu"), maker = \"$maker\", driver = $(luastr "$drv"), vram = ${vram:-0}, active = true },"$'\n'

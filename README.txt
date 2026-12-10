@@ -195,6 +195,16 @@ LINUX (WINE, PROTON, LUTRIS)
   WowPresence only reaches Discord through a Wine-Discord bridge (rpc-bridge).
   Not tested on a real Linux PC yet.
 
+MAC (CROSSOVER, WHISKY, WINE)
+  The Linux script also runs on a Mac:
+    1. Close the game.
+    2. Open Terminal in this folder and run:  bash install-linux.sh
+    3. If it asks for the game folder, drag the folder with WoW.exe in it
+       from Finder into the Terminal window and press Enter.
+    4. Press Enter to install / update.
+    5. Start the game through VanillaFixes.exe, never WoW.exe (CrossOver: Run
+       Command in the game's bottle; Whisky: Run).
+
 UNDO
   Copy the old DLL back from DLL-backups into the game folder, or rename
   dlls.txt.pfui-backup back to dlls.txt. To drop one DLL, take its line out of
