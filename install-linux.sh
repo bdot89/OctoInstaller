@@ -29,7 +29,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.7.1"
+VERSION="1.7.2"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -98,25 +98,25 @@ pin() { D_SHA[N - 1]=$1; [ $# -gt 1 ] && D_ADDONSHA[N - 1]=$2; return 0; } # the
 # (10 Dec 2026) 1.0, from the author's own site: the octowow.st mirror keeps only the newest release (0.9.67 became a 404)
 add DucielPerf ducielperf.dll release duciel/DucielPerf "https://git.duciel.dev/api/v1/repos/" "" "" 1 "BigWigs (goes hand in hand with it), pfUI Octo" \
   "Goes hand in hand with BigWigs: draws its danger areas on the ground (without it BigWigs draws nothing). Also crash fixes and a faster game; takes over WeirdUtils, world markers, the transmog fix and Interact." \
-  "" "https://git.duciel.dev/duciel/DucielPerf" v1.0
-pin 36a2009006a289cc40e86ad6afadd819754e05972994bcce0b2ce5390d8f854d
+  "" "https://git.duciel.dev/duciel/DucielPerf" v1.0.1
+pin c1a57b218a885412d3ffd416bee8452e39cb9e410c1ab0d9dd15437a837081f6
 subdir dll
 replaces weirdutils.dll weirdutils_octo.dll weirdutils_noperf.dll 'dll\weirdutils.dll' worldmarkers.dll 'dll\worldmarkers.dll' transmogfix.dll interact.dll 'dll\interact.dll' perf_boost.dll
 add ClassicAPI ClassicAPI.dll release brues-code/ClassicAPI "" "" "" 1 \
   "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras" \
-  "Newer game functions for add-ons: auras, casts, items, loot, the combat log." "" "https://github.com/brues-code/ClassicAPI" v1.23.9
-pin 6e79a2862602cf9212319292ebfb9b6d555fb62acd0f2ea5ee9f5acc490aabc4
+  "Newer game functions for add-ons: auras, casts, items, loot, the combat log." "" "https://github.com/brues-code/ClassicAPI" v1.24.5
+pin e65704f804368535ec76860726da57b70311bfdf0f798309bb8a42dacc822ba1
 # (its release tag is "Release"; the release's name says 2.2)
 add SuperWoW SuperWoWhook.dll release balakethelock/SuperWoW "" "" "" 1 "nearly all of our addons" \
   "Unit GUIDs, cast events, focus and mouseover casting." "" "https://github.com/balakethelock/SuperWoW" Release
 pin bd214b32c878649e94ce654835946bd05e0ce7710e8f01bae10d8ab50a89351d
 add nampower nampower.dll release brues-code/nampower "" "" "" 1 \
   "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue" \
-  "Faster spell casting (less delay between casts) and spell events for add-ons." "" "https://github.com/brues-code/nampower" v5.0.0
-pin 2cb9d86d312554c7ee2f790cc6fe6c4368081e4b5543624e2594730d0f53a3f6
+  "Faster spell casting (less delay between casts) and spell events for add-ons." "" "https://github.com/brues-code/nampower" v5.0.1
+pin 50780282435b908385babebfc1721d692b32287c3ed6dfff8e16725e5d1a8e79
 add UnitXP_SP3 UnitXP_SP3.dll release brues-code/UnitXP_SP3 "" "" "" 1 "pfUI Octo, WhoDidIt" \
   "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." "" "https://github.com/brues-code/UnitXP_SP3" v93
-pin 72900f2fadcfaab310de82fb48724766b5d064c54891e485128c402c74bbe44a
+pin 8b6d454125f77e4cd77a1d7fb46226b29a6a3cabead25833fddf82b671275f35
 add WeirdUtils weirdutils_noperf.dll release MarcelineVQ/WeirdUtils "https://codeberg.org/api/v1/repos/" "" "" 2 "optional for pfUI Octo, OctoBG" \
   "World markers, minimap icons, a transmog fix, a bigger cursor and more." "" "https://codeberg.org/MarcelineVQ/WeirdUtils" v0.7.1
 pin 29fb2573c899ac378a41ff52cd652ab26494d7911ce5c524ea1f49273f492e76

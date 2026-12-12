@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.8.1"
+$VERSION = "2.8.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -55,13 +55,13 @@ $DLLS = @(
   # one BigWigs draws its danger areas with. Its Install page: the file goes in <game>\dll\, the line is
   # dll\ducielperf.dll, and the DLLs it replaces leave dlls.txt (Replaces).
   # (10 Dec 2026) 1.0, from the author's own site: the octowow.st mirror keeps only the newest release (0.9.67 became a 404)
-  @{ Name = "DucielPerf"; Repo = "duciel/DucielPerf"; Api = "https://git.duciel.dev/api/v1/repos/"; Site = "git.duciel.dev/"; File = "dll\ducielperf.dll"; Ours = $true; Prio = $true; Tag = "v1.0"
-     Sha256 = "36A2009006A289CC40E86AD6AFADD819754E05972994BCCE0B2CE5390D8F854D"
+  @{ Name = "DucielPerf"; Repo = "duciel/DucielPerf"; Api = "https://git.duciel.dev/api/v1/repos/"; Site = "git.duciel.dev/"; File = "dll\ducielperf.dll"; Ours = $true; Prio = $true; Tag = "v1.0.1"
+     Sha256 = "C1A57B218A885412D3FFD416BEE8452E39CB9E410C1AB0D9DD15437A837081F6"
      Replaces = @("weirdutils.dll", "weirdutils_octo.dll", "weirdutils_noperf.dll", "dll\weirdutils.dll", "worldmarkers.dll", "dll\worldmarkers.dll", "transmogfix.dll", "interact.dll", "dll\interact.dll", "perf_boost.dll")
      Used = "BigWigs (goes hand in hand with it), pfUI Octo"
      About = "Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground (fire, cones, bombs) - without it BigWigs draws nothing. And the speed DLL for OctoWoW: loading screens in about a second, no freezes when panels open, faster add-ons and nameplates, no memory clean-up stops in fights, crash fixes (pfUI Octo: Settings > Performance > DucielPerf). It takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave dlls.txt)." },
-  @{ Name = "ClassicAPI"; Repo = "brues-code/ClassicAPI"; File = "ClassicAPI.dll"; Ours = $true; Tag = "v1.23.9"
-     Sha256 = "6E79A2862602CF9212319292EBFB9B6D555FB62ACD0F2EA5EE9F5ACC490AABC4"
+  @{ Name = "ClassicAPI"; Repo = "brues-code/ClassicAPI"; File = "ClassicAPI.dll"; Ours = $true; Tag = "v1.24.5"
+     Sha256 = "E65704F804368535EC76860726DA57B70311BFDF0F798309BB8A42DACC822BA1"
      Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras"
      About = "Newer game functions for add-ons: auras, casts, items, loot, the combat log." },
   # (its release tag is "Release"; the release's name says 2.2)
@@ -69,12 +69,12 @@ $DLLS = @(
      Sha256 = "BD214B32C878649E94CE654835946BD05E0CE7710E8F01BAE10D8AB50A89351D"
      Used = "nearly all: pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, OctoKicks, KillShot, OctoOmniCC, UpsiAuras, HoryRogue, shootyepgp"
      About = "Unit GUIDs, cast events, focus and mouseover casting." },
-  @{ Name = "nampower"; Repo = "brues-code/nampower"; File = "nampower.dll"; Ours = $true; Tag = "v5.0.0"
-     Sha256 = "2CB9D86D312554C7EE2F790CC6FE6C4368081E4B5543624E2594730D0F53A3F6"
+  @{ Name = "nampower"; Repo = "brues-code/nampower"; File = "nampower.dll"; Ours = $true; Tag = "v5.0.1"
+     Sha256 = "50780282435B908385BABEBFC1721D692B32287C3ED6DFFF8E16725E5D1A8E79"
      Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue"
      About = "Faster spell casting (less delay between casts) and spell events for add-ons." },
-  @{ Name = "UnitXP_SP3"; Repo = "brues-code/UnitXP_SP3"; File = "UnitXP_SP3.dll"; Ours = $true; Tag = "v93"
-     Sha256 = "72900F2FADCFAAB310DE82FB48724766B5D064C54891E485128C402C74BBE44A"
+  @{ Name = "UnitXP_SP3"; Repo = "brues-code/UnitXP_SP3"; File = "UnitXP_SP3.dll"; Ours = $true; Tag = "v94"
+     Sha256 = "8B6D454125F77E4CD77A1D7FB46226B29A6A3CABEAD25833FDDF82B671275F35"
      Used = "pfUI Octo, WhoDidIt"
      About = "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." },
   # (2.0.0, user: "weirdutils should be unchecked as standard and said its optional for pfui") Optional = listed

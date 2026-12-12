@@ -124,9 +124,9 @@ PINNED VERSIONS
   release and to the SHA-256 of its file. A download that is any other file (a
   replaced release, a hacked author account, a broken upload) is REFUSED in red
   and nothing is copied. Plain links and repository downloads are pinned to one
-  commit and the file's own SHA-256. Checked 25 Nov 2026:
-    ClassicAPI v1.23.9          SuperWoW tag "Release" (2.2)   nampower v5.0.0
-    UnitXP_SP3 v93              WeirdUtils v0.7.1 (noperf)     AuctionQueryThrottle v1.2.0
+  commit and the file's own SHA-256. Checked 12 Dec 2026:
+    ClassicAPI v1.24.5          SuperWoW tag "Release" (2.2)   nampower v5.0.1
+    UnitXP_SP3 v94              WeirdUtils v0.7.1 (noperf)     AuctionQueryThrottle v1.2.0
     Interact v1.0.4             LockPort commit 9227c16        OctoBus (ZepSense) 1.3.1
     TotemCircles v0.5           WoWTranslate v1.5
     WowPresence v1.3            VanillaFixes v1.5.3

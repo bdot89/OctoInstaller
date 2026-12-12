@@ -153,10 +153,10 @@ The tool never takes "the newest release". Each DLL is pinned to **one release t
 
 | DLL | Pinned to |
 | --- | --- |
-| ClassicAPI | v1.23.9 |
+| ClassicAPI | v1.24.5 |
 | SuperWoW | tag `Release` (2.2) |
-| nampower | v5.0.0 |
-| UnitXP_SP3 | v93 |
+| nampower | v5.0.1 |
+| UnitXP_SP3 | v94 |
 | WeirdUtils | v0.7.1, `weirdutils_noperf.dll` (Codeberg) |
 | DmorphHelper | the copy inside your DmorphOcto (nothing downloaded) |
 | AuctionQueryThrottle | v1.2.0 |
