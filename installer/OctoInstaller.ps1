@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.9.0"
+$VERSION = "2.9.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -161,11 +161,45 @@ function Get-Sha([string]$path) { return (Get-FileHash $path -Algorithm SHA256).
 # The tested release (Tag) only when the newest can't be read or has no file for us.
 function Get-Release($d, [string]$leaf) {
   $api = if ($d.Api) { $d.Api } else { "https://api.github.com/repos/" }
+  $limited = $false
   try {
+    if ($script:ghLimited -and -not $d.Api) { throw "limited" }
     $rel = Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/latest") -Headers $headers -TimeoutSec 30
-    if (@($rel.assets | Where-Object { $_.name -ieq $leaf -or ($_.name -like "*.zip" -and $_.name -notlike "*Symbol*") }).Count -gt 0) { return $rel }
+    if (Test-RelHasFile $rel $leaf) { return $rel }
+  } catch { $limited = (-not $d.Api) -and ($script:ghLimited -or (Get-Code $_) -in 403, 429) }
+  if (-not $limited) {
+    try { return (Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30) }
+    catch { if ($d.Api -or (Get-Code $_) -notin 403, 429) { throw } }
+  }
+  # (2.9.1, 13 Dec 2026: "couldn't reach its download site (403)" for every GitHub DLL) GitHub's API answers only 60
+  # questions an hour per internet address (a shared one too); its normal release pages have no such limit
+  $script:ghLimited = $true
+  return (Get-WebRelease $d.Repo $leaf $d.Tag)
+}
+function Test-RelHasFile($rel, [string]$leaf) {
+  return (@($rel.assets | Where-Object { $_.name -ieq $leaf -or ($_.name -like "*.zip" -and $_.name -notlike "*Symbol*") }).Count -gt 0)
+}
+function Get-Code($err) { try { return [int]$err.Exception.Response.StatusCode } catch { return 0 } }
+# a GitHub release read from its web page: the newest (where /releases/latest leads), else the tested tag. No SHA-256
+# there (the API's digest), so these files get the DLL check only.
+function Get-WebRelease([string]$repo, [string]$leaf, [string]$tested) {
+  $tag = ""
+  try {
+    $r = Invoke-WebRequest -Uri ("https://github.com/" + $repo + "/releases/latest") -Headers $headers -UseBasicParsing -TimeoutSec 30
+    $u = [string]$r.BaseResponse.ResponseUri.AbsoluteUri
+    if ($u -match '/releases/tag/([^/?#]+)') { $tag = [Uri]::UnescapeDataString($matches[1]) }
   } catch { }
-  return (Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30)
+  foreach ($t in @($tag, $tested)) {
+    if (-not $t) { continue }
+    $page = (Invoke-WebRequest -Uri ("https://github.com/" + $repo + "/releases/expanded_assets/" + [Uri]::EscapeDataString($t)) -Headers $headers -UseBasicParsing -TimeoutSec 30).Content
+    $assets = @([regex]::Matches($page, 'href="(/[^"]*/releases/download/[^"]*)"') | ForEach-Object {
+      $p = $_.Groups[1].Value
+      [pscustomobject]@{ name = [Uri]::UnescapeDataString(($p -split '/')[-1]); browser_download_url = "https://github.com" + $p; digest = $null }
+    })
+    $rel = [pscustomobject]@{ tag_name = $t; name = ""; assets = $assets }
+    if (Test-RelHasFile $rel $leaf) { return $rel }
+  }
+  throw "its release page has no $leaf"
 }
 # the SHA-256 a release page gives for one of its files (GitHub: digest "sha256:..."), "" when it gives none
 function Get-AssetSha($a) {
