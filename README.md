@@ -47,7 +47,7 @@
 
 ## 🔌 DLLs tab
 
-It puts in the client DLLs you don't have yet, and brings the ones you have up to the tested version, straight from their authors' release pages. Every DLL is **pinned**: one release, checked by its SHA-256 (see [Pinned versions](#pinned-versions)). Run it again any time to update.
+It puts in the client DLLs you don't have yet, and brings the ones you have up to the **newest version**, straight from their authors' release pages, each file checked by its SHA-256 (see [Newest releases](#newest-releases)). Run it again any time to update.
 **On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal command does the same. **On a Mac?** See [Mac](#mac-crossover-whisky-wine).
 
 ## Fresh install: the whole setup, step by step
@@ -94,7 +94,7 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 5. **Tick** the DLLs you want. The top list, **For our addons**, is ticked to start with; the **Optional extras** under it are up to you.
 6. Press **Install / update**. When it says *Done*, start the game from **OctoLauncher** as usual, or with the **Play OctoWoW** desktop shortcut (never `WoW.exe` itself).
 
-**To update later**, get the newest Octo Installer and run it again: DLLs you don't have are installed, older ones are brought up to the pinned version, and ones already on it (or newer) are left alone.
+**To update later**, get the newest Octo Installer and run it again: DLLs you don't have are installed, older ones are brought up to the newest release, and ones already on it (or newer) are left alone.
 **Check for updates** only tells you what would change. It changes nothing. **Right-click** a DLL to open its page.
 
 ![The DLLs tab after Check for updates](images/dlls.png)
@@ -147,11 +147,11 @@ The tool downloads it once to check it's a real DLL, then lists it **first in th
 
 Your own DLLs are **not pinned or checked by us**: you picked the link, so only add DLLs you trust. The log shows each download's SHA-256 whenever it changes. Only `https://` links. DLLs that Windows loads by name (`d3d9.dll`, `dxgi.dll`, `VfPatcher.dll` ...) never go in `dlls.txt`, so they're refused. Windows only for now: `install-linux.sh` has no own links yet.
 
-## Pinned versions
+## Newest releases
 
-The tool never takes "the newest release". Each DLL is pinned to **one release that was tested**, and to the **SHA-256** of its file. If a download is any other file (a replaced release, a hacked author account, a broken upload), it is **refused** in red and nothing is copied. Plain links and repository downloads are pinned to one commit and the file's own SHA-256.
+Each DLL comes from its author's **newest release** (2.9.0, 13 Dec 2026). On GitHub the release page gives each file's **SHA-256**: a download that is any other file (a broken upload, a swapped file) is **refused** in red and nothing is copied. Gitea sites (DucielPerf, WeirdUtils, octowow.st) give no SHA-256, so there the file is only checked to be a real DLL. A release newer than the one we tested says so in the log. If the newest release can't be read, the tested one below is used. Plain links and repository downloads stay pinned to one commit and the file's own SHA-256.
 
-| DLL | Pinned to |
+| DLL | Tested release |
 | --- | --- |
 | ClassicAPI | v1.25.2 |
 | SuperWoW | tag `Release` (2.2) |
@@ -180,7 +180,7 @@ Get-FileHash .\nampower.dll -Algorithm SHA256
 
 ## Safe by design
 
-- Every download must match its pinned SHA-256 (see above), or it is refused.
+- Every download must match the SHA-256 its release page gives (plain links: the pinned one), or it is refused.
 - A DLL is only replaced when the download is different, and **never** when the one you have is newer.
 - Your old DLLs and addons are kept in **`DLL-backups`** inside the game folder.
 - New DLLs are added to **`dlls.txt`** (the list the launcher loads). The first time, your old list is saved as `dlls.txt.pfui-backup`.

@@ -5,9 +5,9 @@
 # on Discord: "is there a way to update in mac?"). Needs only bash, curl and unzip. Iso on the OctoWoW Discord: "I can't
 # run it on linux. And we have a lot of ppl on octo that runs linux".
 #
-# It does what installer/OctoInstaller.ps1 does: one pinned release from
-# each author's page (1.5.0: its tag and the DLL's SHA-256 are written below,
-# checked with sha256sum - a file with another hash is refused), copied only when it
+# It does what installer/OctoInstaller.ps1 does: (1.8.0) the newest release from
+# each author's page, checked against the SHA-256 the page gives (the tested tag and SHA-256 below
+# are the fallback; a file with another hash is refused), copied only when it
 # differs (the old one kept in <game>/DLL-backups), never over a newer build
 # you already have, and added to dlls.txt (backed up once to
 # dlls.txt.pfui-backup). It puts VanillaFixes in when it is missing, makes
@@ -29,7 +29,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.7.3"
+VERSION="1.8.0"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -203,8 +203,9 @@ why() { local w; w=$(tail -n 1 "$ERRF" 2>/dev/null); printf '%s' "${w:-the downl
 get_zip() { # url dir [sha256 of the zip] -> unpacked into dir; 2 = refused (the hash differs)
   rm -rf "$2"; mkdir -p "$2"
   fetch "$1" "$2.zip" || return 1
+  [ -s "$2.zip" ] && [ -n "$(sha_of "$2.zip")" ] || { echo "the download can't be read - an antivirus may have taken it" >"$ERRF"; return 1; }
   if [ -n "${3:-}" ] && ! pinned "$2.zip" "$3"; then
-    echo "REFUSED - not the tested file (SHA-256 $(sha_of "$2.zip"), expected $3). Left as it is." >"$ERRF"; return 2
+    echo "REFUSED - not the expected file (SHA-256 $(sha_of "$2.zip"), expected $3). Left as it is." >"$ERRF"; return 2
   fi
   unzip -q -o "$2.zip" -d "$2" 2>"$ERRF" || { echo "the download isn't a zip that can be opened" >"$ERRF"; return 1; }
 }
@@ -247,7 +248,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-say info "${C_BOLD}Octo Installer${C_OFF}${C_INFO} v$VERSION for $OSNAME - puts the OctoWoW client DLLs in, or brings the ones you have up to the tested versions (checked by SHA-256)."
+say info "${C_BOLD}Octo Installer${C_OFF}${C_INFO} v$VERSION for $OSNAME - puts the OctoWoW client DLLs in, or brings the ones you have up to the newest versions (checked by SHA-256)."
 
 # ------------------------------------------------------------------ the game folder
 MEMO="${XDG_CONFIG_HOME:-$HOME/.config}/octo-installer/gamedir"
@@ -531,19 +532,39 @@ install_extras() { # index pkg -> 0 when something was (or would be) put in
 
 # a release's page as the API gives it, into JSON. (1.7.0) GitHub answers 403 after 60 questions an hour from one address
 # (shared ones too): then the same file links from the release's own web page
+# (1.8.0, 13 Dec 2026, user: "make sure it just finds new versions") the author's NEWEST release; the tested one
+# (D_TAG) only when the newest can't be read or has no file for us
 release_json() { # index
-  local i=$1 api=${D_API[$1]:-$GHAPI} u
+  local i=$1 api=${D_API[$1]:-$GHAPI} u t
+  JSON=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "$api${D_SRC[i]}/releases/latest" 2>"$ERRF") && rel_has_file "$i" && return 0
   JSON=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "$api${D_SRC[i]}/releases/tags/${D_TAG[i]}" 2>"$ERRF") && return 0
   [ "$api" = "$GHAPI" ] || return 1
-  u=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "https://github.com/${D_SRC[i]}/releases/expanded_assets/${D_TAG[i]}" 2>/dev/null |
+  # the web page: where /releases/latest leads says the newest tag
+  t=$(curl -fsSL -o /dev/null -w '%{url_effective}' --connect-timeout 20 --max-time 30 -A "$UA" "https://github.com/${D_SRC[i]}/releases/latest" 2>/dev/null)
+  case "$t" in */releases/tag/*) t=${t##*/releases/tag/} ;; *) t=${D_TAG[i]} ;; esac
+  u=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "https://github.com/${D_SRC[i]}/releases/expanded_assets/$t" 2>/dev/null |
     grep -o 'href="/[^"]*/releases/download/[^"]*"' | sed 's/^href="//; s/"$//')
   [ -n "$u" ] || return 1
-  JSON="\"tag_name\": \"${D_TAG[i]}\"
+  JSON="\"tag_name\": \"$t\"
 $(printf '%s\n' "$u" | sed 's|^|"browser_download_url": "https://github.com|; s|$|"|')"
+}
+rel_has_file() { # index -> 0 when $JSON's release has the DLL or a zip
+  local u b
+  while IFS= read -r u; do
+    b=$(lower "${u##*/}")
+    [ "$b" = "$(lower "${D_FILE[$1]}")" ] && return 0
+    [[ "$b" == *.zip ]] && [[ "$b" != *symbol* ]] && return 0
+  done < <(json_str browser_download_url)
+  return 1
+}
+asset_sha() { # url -> the SHA-256 $JSON's release page gives for that file (GitHub's "digest"), empty when none
+  printf '%s' "$JSON" | grep -oE '"digest": *("[^"]*"|null)|"browser_download_url": *"[^"]*"' |
+    awk -v u="$1" '/^"digest"/ { d = $0; next }
+      { if (index($0, "\"" u "\"")) { if (d ~ /sha256:/) { sub(/.*sha256:/, "", d); sub(/".*/, "", d); print d }; exit }; d = "" }'
 }
 # ---- install / update one DLL (3 = could not be downloaded)
 install_one() { # index
-  local line i=$1 name=${D_NAME[i]} file=${D_FILE[i]} got pkg="" tag="" bydate=1 inside url zip u b t same label result=same
+  local line i=$1 name=${D_NAME[i]} file=${D_FILE[i]} got pkg="" tag="" bydate=1 inside url zip u b t same label result=same hsha="" zr
   got="$TMP/$file"
   case "${D_KIND[i]}" in
     url)
@@ -555,7 +576,7 @@ install_one() { # index
       get_zip "${D_SRC[i]}" "$pkg" || { say warn "$name: skipped - $(why)"; return 3; }
       inside=$(find_ci_r "$pkg" "$file"); [ -n "$inside" ] && cp "$inside" "$got" ;;
     release)
-      # (1.5.0) the pinned release, by its tag - never "the newest"
+      # (1.8.0) the newest release (the tested one when the newest can't be read)
       release_json "$i" || {
         say warn "$name: couldn't reach its download page ($(why)). Check your internet and try again."; return 3; }
       tag=$(json_str tag_name | head -n 1)
@@ -571,18 +592,32 @@ install_one() { # index
       done < <(json_str browser_download_url)
       if [ -z "$url" ] && [ -z "$zip" ]; then say warn "$name $tag: the release has no $file - left as it is."; return 3; fi
       if [ -n "$url" ]; then
+        hsha=$(asset_sha "$url")
         fetch "$url" "$got" || { say warn "$name $tag: skipped - $(why)"; return 3; }
       else
         pkg="$TMP/$name"
-        get_zip "$zip" "$pkg" || { say warn "$name $tag: skipped - $(why)"; return 3; }
+        get_zip "$zip" "$pkg" "$(asset_sha "$zip")"; zr=$?
+        if [ $zr = 2 ]; then REFUSED=$((REFUSED + 1)); say bad "$name $tag: $(why)"; return; fi
+        [ $zr = 0 ] || { say warn "$name $tag: skipped - $(why)"; return 3; }
         inside=$(find_ci_r "$pkg" "$file"); [ -n "$inside" ] && cp "$inside" "$got"
       fi ;;
   esac
   label=$(printf '%s %s' "$name" "$tag" | sed 's/[[:space:]]*$//')
   [ -f "$got" ] || { say warn "$label: the download has no $file - left as it is."; return 3; }
   is_dll "$got" || { say warn "$label: the download is not a DLL - left as it is."; return 3; }
-  # (1.5.0) the exact file that was tested, or nothing
-  pinned "$got" "${D_SHA[i]}" || { refused "$label" "$got" "${D_SHA[i]:-(no pin)}"; return; }
+  if [ "${D_KIND[i]}" = release ]; then
+    # (1.8.0) a release: the file its author put up (GitHub gives each file's SHA-256); newer than the tested one is fine
+    if [ -n "$hsha" ] && [ "$(sha_of "$got")" != "$(lower "$hsha")" ]; then
+      REFUSED=$((REFUSED + 1))
+      say bad "$label: REFUSED - the download is not the file on the release page (SHA-256 $(sha_of "$got"), the page says $hsha). Left as it is."
+      return
+    fi
+    pinned "$got" "${D_SHA[i]}" ||
+      say dim "$label: newer than the one we tested (${D_TAG[i]}) - SHA-256 $(sha_of "$got")$([ -n "$hsha" ] && printf ', the same as on its release page')."
+  else
+    # (1.5.0) plain links and repository downloads: the exact file that was tested, or nothing
+    pinned "$got" "${D_SHA[i]}" || { refused "$label" "$got" "${D_SHA[i]:-(no pin)}"; return; }
+  fi
 
   t=$(dll_path "$i"); line=$(dll_line "$i"); [ $CHECK = 1 ] || mkdir -p "$(dirname "$t")"
   same=0; [ -f "$t" ] && cmp -s "$got" "$t" && same=1
@@ -843,7 +878,7 @@ play_shortcut
 # (1.5.0) a refused download: say what it is
 if [ $REFUSED -gt 0 ]; then
   echo
-  say bad "Not finished: $REFUSED download(s) REFUSED (in red above) - not the files that were tested, so they were not put in. The author's release has changed since this version of the tool: get the newest Octo Installer, or tell us on the OctoWoW Discord."
+  say bad "Not finished: $REFUSED download(s) REFUSED (in red above) - not the files their release page or our list names, so they were not put in. Try again later (a broken upload is often fixed soon), or tell us on the OctoWoW Discord."
   exit 1
 fi
 # (1.7.0) it used to end with "nothing to do" when the downloads had failed

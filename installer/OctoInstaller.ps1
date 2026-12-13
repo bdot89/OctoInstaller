@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.8.3"
+$VERSION = "2.9.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -34,6 +34,11 @@ $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 # differs is refused in red and never copied. Plain links and repository downloads are pinned to one commit and the
 # file's own SHA-256. To move a pin: test the new release in game, then change its Tag (or commit link) and Sha256
 # here and in install-linux.sh, in one commit:  Get-FileHash <the dll> -Algorithm SHA256
+# (2.9.0, 13 Dec 2026, user: "make sure it just finds new versions" - Big Ouwl had to put ClassicAPI 1.25 in by hand,
+# the pin was 1.24.5.) Releases are NOT pinned any more: Get-Release takes the author's newest release. Its file must
+# match the SHA-256 the release page gives (GitHub does; Gitea sites - DucielPerf, WeirdUtils, octowow.st - give none,
+# so there only the MZ check). Tag + Sha256 are now the tested release: used when the newest can't be read, and a
+# newer file says so in the log. Plain links (Url) and repository downloads (Archive) stay pinned to one commit.
 #
 # Fields: Name, File (the DLL in the game folder), About, Sha256 (the DLL's), and where it comes from:
 #   Repo + Tag (+ Api / Site when not GitHub)  that release: the DLL itself, or a .zip holding it
@@ -152,6 +157,21 @@ function Test-Pin([string]$path, [string]$want) {
   return ((Get-FileHash $path -Algorithm SHA256).Hash -eq $want.ToUpper())
 }
 function Get-Sha([string]$path) { return (Get-FileHash $path -Algorithm SHA256).Hash }
+# (2.9.0, 13 Dec 2026, user: "make sure it just finds new versions") a DLL's newest release, from its author's page.
+# The tested release (Tag) only when the newest can't be read or has no file for us.
+function Get-Release($d, [string]$leaf) {
+  $api = if ($d.Api) { $d.Api } else { "https://api.github.com/repos/" }
+  try {
+    $rel = Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/latest") -Headers $headers -TimeoutSec 30
+    if (@($rel.assets | Where-Object { $_.name -ieq $leaf -or ($_.name -like "*.zip" -and $_.name -notlike "*Symbol*") }).Count -gt 0) { return $rel }
+  } catch { }
+  return (Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30)
+}
+# the SHA-256 a release page gives for one of its files (GitHub: digest "sha256:..."), "" when it gives none
+function Get-AssetSha($a) {
+  if ($a -and [string]$a.digest -match '^sha256:([0-9a-fA-F]{64})$') { return $matches[1].ToUpper() }
+  return ""
+}
 
 # a DLL's page (right-click > Open its page)
 function Get-Page($d) {
@@ -170,7 +190,7 @@ function Get-Zip([string]$url, [string]$dir, [string]$sha = "") {
   $zpath = $dir + ".zip"
   Invoke-WebRequest -Uri $url -OutFile $zpath -Headers $headers -UseBasicParsing -TimeoutSec 120
   # (1.5.0) a plain zip file is pinned by its own SHA-256 (made-on-the-fly repository zips by their commit link)
-  if ($sha -and -not (Test-Pin $zpath $sha)) { throw ("REFUSED - not the tested file (SHA-256 {0}, expected {1}). Left as it is." -f (Get-Sha $zpath), $sha) }
+  if ($sha -and -not (Test-Pin $zpath $sha)) { throw ("REFUSED - not the expected file (SHA-256 {0}, expected {1}). Left as it is." -f (Get-Sha $zpath), $sha) }
   Expand-Archive -Path $zpath -DestinationPath $dir -Force
   return $dir
 }
@@ -343,7 +363,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   $pkg = $null         # the unpacked download, for an addon or files that come with the DLL
   $byVersion = $true   # the release's number is the DLL's (not for repository downloads / plain links)
   $inside = $true
-  $tag = ""
+  $tag = ""; $hostSha = ""
   if ($d.Url) {
     $tag, $byVersion = $d.Tag, $false
     try { Invoke-WebRequest -Uri $d.Url -OutFile $got -Headers $headers -UseBasicParsing -TimeoutSec 120 }
@@ -356,9 +376,8 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
     if ($inside) { Copy-Item $inside.FullName $got -Force }
   } else {
     try {
-      $api = if ($d.Api) { $d.Api } else { "https://api.github.com/repos/" }
-      # (1.5.0) the pinned release, by its tag - never "the newest"
-      $rel = Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30
+      # (2.9.0) the author's newest release; the tested one (Tag) only when the newest can't be read
+      $rel = Get-Release $d $leaf
     } catch {
       & $say ("{0}: couldn't reach its download page ({1}). Check your internet and try again." -f $name, $_.Exception.Message) "warn"
       return "skipped"
@@ -369,11 +388,13 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
     $zip = $null
     if (-not $asset) { $zip = $rel.assets | Where-Object { $_.name -like "*.zip" -and $_.name -notlike "*Symbol*" } | Select-Object -First 1 }
     if (-not $asset -and -not $zip) { & $say ("{0} {1}: the release has no {2} - left as it is." -f $name, $tag, $file) "warn"; return "skipped" }
+    $hostSha = Get-AssetSha $(if ($asset) { $asset } else { $zip })
     try {
       if ($asset) {
         Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $got -Headers $headers -UseBasicParsing -TimeoutSec 120
       } else {
-        $pkg = @(Get-Zip $zip.browser_download_url (Join-Path $temp $name))[-1]
+        $pkg = @(Get-Zip $zip.browser_download_url (Join-Path $temp $name) $hostSha)[-1]
+        $hostSha = ""   # (the zip was checked; the DLL inside has no hash of its own on the page)
         $inside = Get-ChildItem -Path $pkg -Recurse -Filter $leaf | Select-Object -First 1
         if ($inside) { Copy-Item $inside.FullName $got -Force }
       }
@@ -390,9 +411,18 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   $script:gotSha = Get-Sha $got
   if ($d.Own) {
     if ($d.Sha256 -ne $script:gotSha) { & $say ("{0}: SHA-256 {1}{2} - your own link, not checked by us." -f $label, $script:gotSha, $(if ($d.Sha256) { " (a new file since last time)" } else { "" })) "dim" }
-  } elseif (-not (Test-Pin $got $d.Sha256)) {
-    $script:refused++; & $say ("{0}: REFUSED - the download is not the tested file (SHA-256 {1}, expected {2}). Left as it is." -f $label, (Get-Sha $got), $d.Sha256) "bad"
+  } elseif ($d.Url -or $d.Archive) {
+    # plain links and repository downloads are one commit: still only the tested file
+    if (-not (Test-Pin $got $d.Sha256)) {
+      $script:refused++; & $say ("{0}: REFUSED - the download is not the tested file (SHA-256 {1}, expected {2}). Left as it is." -f $label, (Get-Sha $got), $d.Sha256) "bad"
+      return "skipped"
+    }
+  } elseif ($hostSha -and $hostSha -ne $script:gotSha) {
+    # (2.9.0) a release: the file must be the one its author put up (GitHub gives each file's SHA-256)
+    $script:refused++; & $say ("{0}: REFUSED - the download is not the file on the release page (SHA-256 {1}, the page says {2}). Left as it is." -f $label, $script:gotSha, $hostSha) "bad"
     return "skipped"
+  } elseif (-not (Test-Pin $got $d.Sha256)) {
+    & $say ("{0}: newer than the one we tested ({1}) - SHA-256 {2}{3}." -f $label, $d.Tag, $script:gotSha, $(if ($hostSha) { ", the same as on its release page" } else { "" })) "dim"
   }
 
   $target = Join-Path $game $file
@@ -1105,7 +1135,7 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
   try { $made = @(New-PlayShortcut $game $check $say)[-1] -eq $true } catch { & $say ("Could not make the desktop shortcut: {0}" -f $_.Exception.Message) "dim" }
   # (1.5.0) a refused download is not the antivirus: say what it is
   if ($script:refused -gt 0) {
-    return ("Not finished: {0} download(s) REFUSED (in red above) - not the files that were tested, so they were not put in. The author's release has changed since this version of the tool: get the newest Octo Installer, or tell us on the OctoWoW Discord." -f $script:refused)
+    return ("Not finished: {0} download(s) REFUSED (in red above) - not the files their release page or our list names, so they were not put in. Try again later (a broken upload is often fixed soon), or tell us on the OctoWoW Discord." -f $script:refused)
   }
   if ($check -and $missed.Count -gt 0) { return ("Check done - nothing was changed. Could not look up: {0} (see the lines above). Try again later." -f ($missed -join ", ")) }
   if ($check) { return "Check done - nothing was changed." }
@@ -1751,7 +1781,7 @@ function New-DllItem($d, $v) {
   $tip = $about
   if ($d.Warn) { $tip = "Careful: " + $d.Warn + "`n" + $tip }
   if ($d.Used) { $tip += "`nUsed by: " + $d.Used }
-  if ($d.Tag -and -not $d.Own) { $tip += "`nInstalls: " + $d.Tag + " (the tested file, checked by its SHA-256)" }
+  if ($d.Tag -and -not $d.Own) { $tip += $(if ($d.Url -or $d.Archive) { "`nInstalls: " + $d.Tag + " (the tested file, checked by its SHA-256)" } else { "`nInstalls: its newest release, each time (tested: " + $d.Tag + ")" }) }
   if ($d.Own) {
     $tip += $(if ($d.Type -eq "release") { "`nInstalls: " + $(if ($d.FixedTag) { "release " + $d.FixedTag } else { "its newest release, each time" }) } else { "`nInstalls: what the link holds, each time" })
     $tip += "`nNot checked by us - you added this link." + $(if ($d.Installed) { " Last put in: " + $d.Installed + "." } else { "" })
