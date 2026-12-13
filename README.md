@@ -153,7 +153,7 @@ The tool never takes "the newest release". Each DLL is pinned to **one release t
 
 | DLL | Pinned to |
 | --- | --- |
-| ClassicAPI | v1.24.5 |
+| ClassicAPI | v1.25.2 |
 | SuperWoW | tag `Release` (2.2) |
 | nampower | v5.0.1 |
 | UnitXP_SP3 | v94 |

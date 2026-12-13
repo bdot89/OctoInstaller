@@ -29,7 +29,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.7.2"
+VERSION="1.7.3"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -104,8 +104,8 @@ subdir dll
 replaces weirdutils.dll weirdutils_octo.dll weirdutils_noperf.dll 'dll\weirdutils.dll' worldmarkers.dll 'dll\worldmarkers.dll' transmogfix.dll interact.dll 'dll\interact.dll' perf_boost.dll
 add ClassicAPI ClassicAPI.dll release brues-code/ClassicAPI "" "" "" 1 \
   "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras" \
-  "Newer game functions for add-ons: auras, casts, items, loot, the combat log." "" "https://github.com/brues-code/ClassicAPI" v1.24.5
-pin e65704f804368535ec76860726da57b70311bfdf0f798309bb8a42dacc822ba1
+  "Newer game functions for add-ons: auras, casts, items, loot, the combat log." "" "https://github.com/brues-code/ClassicAPI" v1.25.2
+pin 99da2cfee71267aa9604dc4f001afe6d265fce7d9e3570e13b006ee6bfd90e58
 # (its release tag is "Release"; the release's name says 2.2)
 add SuperWoW SuperWoWhook.dll release balakethelock/SuperWoW "" "" "" 1 "nearly all of our addons" \
   "Unit GUIDs, cast events, focus and mouseover casting." "" "https://github.com/balakethelock/SuperWoW" Release
