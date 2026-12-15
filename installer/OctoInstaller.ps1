@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.1.2"
+$VERSION = "3.1.3"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -218,6 +218,40 @@ function Get-Page($d) {
   return ""
 }
 # a failed download in plain words
+# (3.1.3) One file from the web into $path, a piece at a time, keeping the window alive (Invoke-WebRequest
+# froze it: "Octo Installer (Not Responding)" on a 30 MB addon zip, 15 Dec 2026). With $say, a slow one tells
+# how far it is every few seconds. Errors come out as the WebException itself, so Get-WebWhy still reads the code.
+function Save-Url([string]$url, [string]$path, [int]$timeoutSec = 120, $say = $null, [string]$label = "") {
+  try {
+    $req = [Net.HttpWebRequest]::Create($url)
+    $req.UserAgent = $headers["User-Agent"]
+    $req.Timeout = $timeoutSec * 1000; $req.ReadWriteTimeout = $timeoutSec * 1000
+    $resp = $req.GetResponse()
+  } catch {
+    $e = $_.Exception; while ($e.InnerException -and -not ($e -is [Net.WebException])) { $e = $e.InnerException }
+    throw $e
+  }
+  $size = $resp.ContentLength
+  $in = $resp.GetResponseStream()
+  $out = New-Object IO.FileStream($path, [IO.FileMode]::Create, [IO.FileAccess]::Write)
+  try {
+    $buf = New-Object byte[] (256KB); $done = 0; $t0 = [DateTime]::Now; $tick = $t0; $pump = $t0
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+      $out.Write($buf, 0, $n); $done += $n
+      $now = [DateTime]::Now
+      if ($say -and ($now - $tick).TotalSeconds -ge 2) {
+        $tick = $now
+        $rate = $done / [Math]::Max(0.5, ($now - $t0).TotalSeconds)
+        $what = $(if ($label) { $label + ": " } else { "" })
+        if ($size -gt 0) { & $say ("  {0}{1:0}% ({2:0.0} of {3:0.0} MB, {4:0.0} MB/s)" -f $what, (100.0 * $done / $size), ($done / 1MB), ($size / 1MB), ($rate / 1MB)) "dim" }
+        else { & $say ("  {0}{1:0.0} MB so far ({2:0.0} MB/s)" -f $what, ($done / 1MB), ($rate / 1MB)) "dim" }
+      } elseif ($script:uiUp -and ($now - $pump).TotalMilliseconds -ge 50) {
+        $pump = $now
+        [Windows.Forms.Application]::DoEvents()
+      }
+    }
+  } finally { $out.Close(); $in.Close(); $resp.Close() }
+}
 function Get-Why($err) {
   $why = $err.Exception.Message
   if ($why -match "virus|unwanted") { $why = "your antivirus blocked the download. Press 'Antivirus help' below to see how to allow it, then press Install / update again" }
@@ -226,7 +260,7 @@ function Get-Why($err) {
 # download a .zip and unpack it into $dir
 function Get-Zip([string]$url, [string]$dir, [string]$sha = "") {
   $zpath = $dir + ".zip"
-  Invoke-WebRequest -Uri $url -OutFile $zpath -Headers $headers -UseBasicParsing -TimeoutSec 120
+  Save-Url $url $zpath 120
   # (1.5.0) a plain zip file is pinned by its own SHA-256 (made-on-the-fly repository zips by their commit link)
   if ($sha -and -not (Test-Pin $zpath $sha)) { throw ("REFUSED - not the expected file (SHA-256 {0}, expected {1}). Left as it is." -f (Get-Sha $zpath), $sha) }
   Expand-Archive -Path $zpath -DestinationPath $dir -Force
@@ -360,7 +394,7 @@ function Install-Extras($d, [string]$from, [string]$game, [string]$temp, [string
     $src = $null
     if ($x.Url) {
       $src = Join-Path $temp ([IO.Path]::GetFileName($x.Path))
-      try { Invoke-WebRequest -Uri $x.Url -OutFile $src -Headers $headers -UseBasicParsing -TimeoutSec 120 }
+      try { Save-Url $x.Url $src 120 }
       catch { & $say ("{0}: couldn't get {1} - {2}" -f $d.Name, $x.Path, (Get-Why $_)) "warn"; continue }
       if ($x.Text -and -not ([IO.File]::ReadAllText($src).Contains($x.Text))) {
         & $say ("{0}: the {1} download isn't what it should be - left out." -f $d.Name, $x.Path) "warn"; continue
@@ -404,7 +438,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   $tag = ""; $hostSha = ""
   if ($d.Url) {
     $tag, $byVersion = $d.Tag, $false
-    try { Invoke-WebRequest -Uri $d.Url -OutFile $got -Headers $headers -UseBasicParsing -TimeoutSec 120 }
+    try { Save-Url $d.Url $got 120 }
     catch { & $say ("{0}: skipped - {1}" -f $name, (Get-Why $_)) "warn"; return "skipped" }
   } elseif ($d.Archive) {
     $tag, $byVersion = $d.Tag, $false
@@ -429,7 +463,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
     $hostSha = Get-AssetSha $(if ($asset) { $asset } else { $zip })
     try {
       if ($asset) {
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $got -Headers $headers -UseBasicParsing -TimeoutSec 120
+        Save-Url $asset.browser_download_url $got 120
       } else {
         $pkg = @(Get-Zip $zip.browser_download_url (Join-Path $temp $name) $hostSha)[-1]
         $hostSha = ""   # (the zip was checked; the DLL inside has no hash of its own on the page)
@@ -597,7 +631,7 @@ function Install-VanillaFixes([string]$game, [string]$temp, [bool]$check, $say) 
   & $say "Getting VanillaFixes (it loads the DLLs in dlls.txt)..." "dim"
   $url = $VFPINNED
   $zpath = Join-Path $temp "vanillafixes.zip"
-  try { Invoke-WebRequest -Uri $url -OutFile $zpath -Headers $headers -UseBasicParsing -TimeoutSec 120 }
+  try { Save-Url $url $zpath 120 }
   catch { & $say ("VanillaFixes: not done - " + (Get-Why $_)) "bad"; return $false }
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = $null
@@ -1371,7 +1405,7 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
   try {
     & $say ("{0}: downloading ({1}, {2})..." -f $label, $latest.Branch, $latest.Sha.Substring(0, 7)) "dim"
     $zpath = Join-Path $temp "addon.zip"
-    try { Invoke-WebRequest -Uri (Get-ZipUrl $rec $latest.Sha) -OutFile $zpath -Headers $headers -UseBasicParsing -TimeoutSec 300 }
+    try { Save-Url (Get-ZipUrl $rec $latest.Sha) $zpath 300 $say $label }
     catch { throw ("{0}: couldn't download - {1}" -f $label, (Get-WebWhy $_ $rec)) }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $un = Join-Path $temp "x"
@@ -1621,7 +1655,7 @@ function Add-OwnDll([string]$game, [string]$link, $say) {
     if ($rec.Url) {
       if (-not $rec.File) { $rec.File = [IO.Path]::GetFileName([Uri]::UnescapeDataString(([Uri]$rec.Url).AbsolutePath)) }
       $got = Join-Path $temp "probe.dll"
-      try { Invoke-WebRequest -Uri $rec.Url -OutFile $got -Headers $headers -UseBasicParsing -TimeoutSec 120 } catch { throw ("couldn't download it - " + (Get-WebWhy $_ $rec)) }
+      try { Save-Url $rec.Url $got 120 } catch { throw ("couldn't download it - " + (Get-WebWhy $_ $rec)) }
     } else {
       try { $pkg = @(Get-Zip $rec.Archive (Join-Path $temp "zip"))[-1] } catch { throw ("couldn't download or unpack the .zip - " + (Get-WebWhy $_ $rec)) }
       $hint = $(if ($rec.Repo) { $rec.Repo } else { [IO.Path]::GetFileNameWithoutExtension($path) })
@@ -2506,6 +2540,7 @@ $pkStd.Add_Click({ Set-PackTicks { param($p) $p.standard } })
 $pkAll.Add_Click({ Set-PackTicks { param($p) $true } })
 $pkNone.Add_Click({ Set-PackTicks { param($p) $false } })
 $pkInstall.Add_Click({
+  if ($script:busyNow) { return }
   $g = $dirBox.Text.Trim()
   if (-not (Test-GameDir $g)) { Say "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
   try { $script:packMan = Get-PackManifest } catch { }   # (3.1.1) the newest list, not the one from when the window opened
@@ -2790,11 +2825,14 @@ $oursBtn.Add_Click({
 $none.Add_Click({ foreach ($v in $views) { foreach ($it in $v.Items) { $it.Checked = $false } } })
 
 $busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)
+$form.Add_FormClosing({ if ($script:busyNow -and $_.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) { $_.Cancel = $true; Say "Still working - wait for it to finish, then close the window." "warn" } })
 function Set-Busy([bool]$on) {
+  $script:busyNow = $on   # (3.1.3) the window stays alive mid-download: one job at a time (right-click menu, tray)
   foreach ($b in $busyList) { $b.Enabled = -not $on }
   $form.Cursor = $(if ($on) { [Windows.Forms.Cursors]::WaitCursor } else { [Windows.Forms.Cursors]::Default })
 }
 function Run([bool]$check) {
+  if ($script:busyNow) { return }
   $picked = @(foreach ($v in $views) { foreach ($it in $v.Items) { if ($it.Checked) { $it.Tag } } })
   if ($picked.Count -eq 0) { Say "Tick at least one DLL first." "warn"; return }
   $log.Clear()
@@ -2924,6 +2962,7 @@ function Get-Picked {
 }
 # run an addon job with the buttons off; $work gets the game folder
 function Invoke-AddonJob([scriptblock]$work) {
+  if ($script:busyNow) { return }
   $g = $dirBox.Text.Trim()
   if (-not (Test-GameDir $g)) { Say "Pick your game folder first (Browse) - the one with WoW.exe in it." "warn"; return }
   $log.Clear()
