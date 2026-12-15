@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.1.0"
+$VERSION = "3.1.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -2473,6 +2473,10 @@ function Show-Packs([bool]$fetch) {
       $tot = ($due | Measure-Object -Property size -Sum).Sum
       Say ("DMorph pack updates ready: {0} ({1}). They're ticked - press Install; only the changed files download." -f (($due | ForEach-Object { $_.name }) -join ", "), (Format-Size $tot)) "info"
     }
+    # (3.1.1) the DMorph list addon (race list, ported models) updates on its own too
+    $ax = @($script:packMan.extras | Where-Object { $_.id -eq "addon" })[0]
+    $ast = (Read-PackState $g)["addon"]
+    if ($ax -and $ast -and $ast.sha256 -ne $ax.file.sha256) { Say "DMorph list update ready (races and ported models, 2 MB): press Install." "info" }
   }
 }
 $pkView.Add_ItemChecked({
@@ -2498,6 +2502,7 @@ $pkNone.Add_Click({ Set-PackTicks { param($p) $false } })
 $pkInstall.Add_Click({
   $g = $dirBox.Text.Trim()
   if (-not (Test-GameDir $g)) { Say "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
+  try { $script:packMan = Get-PackManifest } catch { }   # (3.1.1) the newest list, not the one from when the window opened
   if (-not $script:packMan) { Show-Packs $true; if (-not $script:packMan) { return } }
   $ids = @(Get-PackItems | Where-Object { $_.Checked } | ForEach-Object { $_.Tag.id })
   $state = Read-PackState $g
