@@ -1204,7 +1204,7 @@ $OURADDONS = @(
   @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/octowow-bg"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
   # (2.2.0, user: "make this a standard addon in the list") Hapto's BigWigs for OctoWoW, not one of ours
-  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://octowow.st/git/Hapto/Bigwigs"; About = "boss timers and warnings (Hapto)"; Tag = "standard" }
+  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" }
 )
 
 # a pasted link (or owner/repo) -> where it lives
@@ -1277,6 +1277,13 @@ function Read-AddonList([string]$game) {
     $h = @{}
     foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value }
     $h.Folders = @($h.Folders | Where-Object { $_ })
+    # (2.9.2) BigWigs now comes from the GitHub mirror (octowow.st blocks the installer on Windows): an old entry
+    # moves over, and its old commit id makes it count as "update ready" so the mirror's copy goes in
+    if ($h.Host -eq "octowow.st" -and $h.Owner -eq "Hapto" -and $h.Repo -eq "Bigwigs") {
+      $h.Kind = "github"; $h.Host = "github.com"; $h.Prefix = ""; $h.Owner = "bdot89"; $h.Repo = "BigWigs"
+      $h.Page = "https://github.com/bdot89/BigWigs"; $h.Branch = "main"; $h.Latest = ""; $h.Error = ""
+      if (-not $h.Sha) { $h.Sha = "octowow" }
+    }
     [void]$list.Add($h)
   }
   return ,$list
