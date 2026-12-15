@@ -60,6 +60,7 @@ DmorphOcto's models from later expansions (races, armour, weapons, glows, mounts
 - **Remove all DMorph packs** takes every DMorph pack and old patch out of `Data` (it asks first). Your addons stay.
 - The packs are named `Data\patch-Z-octo-<pack>.mpq`, so they use **no patch letter**: HD texture packs (Project Reforged's patch-A..E, T) fit beside them. The game loads such names only with DmorphHelper's archive switch, so Install also puts in DmorphHelper and the file `DmorphHelper_Archives.txt` next to WoW.exe.
 - What is in is kept in `DMorph-packs.json` in the game folder.
+- **Pack updates (3.1.0):** when a pack you have gets a newer version, only that pack downloads again. The tab names them ("DMorph pack updates ready: ...") and ticks them; press **Install**. The installer's startup check (the Windows shortcut from **Set up Windows**) puts them in by itself while the game is closed. If the game is open it names them in its pop-up, and DMorph says which packs are due when you log in.
 
 ## Fresh install: the whole setup, step by step
 

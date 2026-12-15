@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.0.0"
+$VERSION = "3.1.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1927,6 +1927,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
     foreach ($o in $old) { Remove-Item -LiteralPath $o.FullName -Force; & $say ("Old DMorph patch removed: {0} ({1:0} MB)." -f $o.Name, ($o.Length / 1MB)) "good" }
     if (-not $old.Count) { & $say "No old DMorph patches found." "dim" }
   }
+  try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
   return ("DMorph packs: done ({0} pack(s)). Start the game as usual." -f $packs.Count)
 }
 # Takes ticked packs out (core and shared stay while any other pack is in).
@@ -1939,6 +1940,7 @@ function Remove-Packs([string]$game, $man, [string[]]$ids, $say) {
     & $say ("{0}: removed." -f $p.name) "good"
   }
   Save-PackState $game $state
+  try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
 }
 # Everything DMorph out of Data: every pack, every old DMorph patch, the switch file and the pack list. Addons stay.
 function Clear-AllPacks([string]$game, $say) {
@@ -1952,7 +1954,31 @@ function Clear-AllPacks([string]$game, $say) {
   & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch file is gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
 }
 
-# -PackCmd (no window): list | old | install:<id,id>[:removeold] | remove:<id,id> | purge
+# (3.1.0, 15 Dec 2026) Packs this PC has that packs.json now has a newer copy of: id, name, bytes to download.
+function Get-PackDue([string]$game, $man) {
+  $state = Read-PackState $game
+  $due = @()
+  foreach ($p in $man.packs) {
+    $h = Get-PackHave $game $p $state
+    if ($h -ne "update" -and $h -ne "part") { continue }
+    $size = 0
+    foreach ($f in $p.files) { $st = $state[$f.name]; if (-not ($st -and $st.sha256 -eq $f.sha256)) { $size += $f.size } }
+    $due += [pscustomobject]@{ id = $p.id; name = $p.name; size = $size }
+  }
+  return ,$due
+}
+# (3.1.0) Interface\AddOns\DMorph_Ported\PackStatus.lua: what DMorph tells you at login (PackNotice.lua there reads it).
+function Write-PackStatus([string]$game, $due) {
+  $dir = Join-Path $game "Interface\AddOns\DMorph_Ported"
+  if (-not (Test-Path -LiteralPath $dir)) { return }
+  $q = { param($s) '"' + ($s -replace '\\', '\\' -replace '"', '\"') + '"' }
+  $rows = @($due | ForEach-Object { "  {{ id = {0}, name = {1}, mb = {2} }}," -f (& $q $_.id), (& $q $_.name), [int][Math]::Ceiling($_.size / 1MB) })
+  $text = @("-- Written by the Octo Installer: DMorph packs with a newer version ready. Don't edit.",
+    ("DMorphPackStatus = {{ checked = {0}, due = {{" -f (& $q (Get-Date -Format "yyyy-MM-dd HH:mm")))) + $rows + @("} }")
+  Set-Content -LiteralPath (Join-Path $dir "PackStatus.lua") -Value $text -Encoding ASCII
+}
+
+# -PackCmd (no window): list | old | due | install:<id,id>[:removeold] | remove:<id,id> | purge
 if ($PackCmd) {
   $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
   if (-not $g) { Write-Host "No game folder found (pass -GameDir)."; exit 1 }
@@ -1966,6 +1992,11 @@ if ($PackCmd) {
         $man = $(if ($PackManifest) { Get-Content -LiteralPath $PackManifest -Raw | ConvertFrom-Json } else { Get-PackManifest })
         $state = Read-PackState $g
         if ($parts[0] -eq "list") { foreach ($p in $man.packs) { Write-Host ("{0,-26} {1,-20} {2,7:0} MB  std={3}  have={4}" -f $p.id, $p.group, ($p.size / 1MB), $p.standard, (Get-PackHave $g $p $state)) } }
+        elseif ($parts[0] -eq "due") {
+          $due = Get-PackDue $g $man; Write-PackStatus $g $due
+          if (-not $due.Count) { Write-Host "No pack updates due." }
+          foreach ($d in $due) { Write-Host ("{0,-26} {1,-20} {2,7:0} MB" -f $d.id, $d.name, ($d.size / 1MB)) }
+        }
         elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost) }
         elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
         else { throw "unknown -PackCmd" }
@@ -2022,6 +2053,30 @@ if ($Notify) {
     try { [void](Install-GitAddon $GameDir $r $null $list $quiet); $names += $r.Name } catch { $left += $r.Name }
     Save-AddonList $GameDir $list
   }
+  # (3.1.0, 15 Dec 2026, user: tell people which DMorph packs have updates) packs you have with a newer copy online
+  # come in by themselves while the game is closed; with the game running they are named in the pop-up and DMorph
+  # says so at login (PackStatus.lua). Packs you never took stay out.
+  $packTab = $false
+  try {
+    $state = Read-PackState $GameDir
+    if ($state.Count) {
+      $prun = Test-GameRunning $GameDir   # (only the game in THIS folder holds the packs back)
+      $man = Get-PackManifest
+      $due = Get-PackDue $GameDir $man
+      # DMorph_Ported (the look list + this notice) changes on its own too: 2 MB, put in while the game is closed
+      if (-not $prun -and -not $due.Count) { try { Install-PackAddon $GameDir $man (Get-Date -Format "yyyyMMdd-HHmmss") $quiet } catch { } }
+      if ($due.Count -and -not $prun) {
+        try { [void](Install-Packs $GameDir $man @($due | ForEach-Object { $_.id }) $false $quiet) } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} packs: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
+        $due2 = Get-PackDue $GameDir $man
+        foreach ($d in $due) { if (@($due2 | Where-Object { $_.id -eq $d.id }).Count) { $left += "DMorph " + $d.name } else { $names += "DMorph " + $d.name } }
+        $due = $due2
+      } else {
+        foreach ($d in $due) { $left += "DMorph " + $d.name }
+      }
+      Write-PackStatus $GameDir $due
+      $packTab = $due.Count -gt 0
+    }
+  } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} pack check: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
   $n = $names.Count + $left.Count
   if (-not $n) { exit 0 }
   $ni = New-Object Windows.Forms.NotifyIcon
@@ -2030,7 +2085,7 @@ if ($Notify) {
   $ni.Text = "Octo Installer - updates"
   $ni.Visible = $true
   $open = {
-    Start-Process $script:psexe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Tab Addons -GameDir "{1}"' -f $script:me, $GameDir)
+    Start-Process $script:psexe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Tab {2} -GameDir "{1}"' -f $script:me, $GameDir, $(if ($packTab) { "Packs" } else { "Addons" }))
     [Windows.Forms.Application]::Exit()
   }
   $ni.Add_BalloonTipClicked($open)
@@ -2410,6 +2465,15 @@ function Show-Packs([bool]$fetch) {
   $script:pkBusy = $false
   Sync-PackHeaders
   Show-PackSum
+  # (3.1.0) name the packs with a newer copy online, and tell DMorph in game
+  if (Test-GameDir $g) {
+    $due = Get-PackDue $g $script:packMan
+    try { Write-PackStatus $g $due } catch { }
+    if ($due.Count) {
+      $tot = ($due | Measure-Object -Property size -Sum).Sum
+      Say ("DMorph pack updates ready: {0} ({1}). They're ticked - press Install; only the changed files download." -f (($due | ForEach-Object { $_.name }) -join ", "), (Format-Size $tot)) "info"
+    }
+  }
 }
 $pkView.Add_ItemChecked({
   param($s, $e)
