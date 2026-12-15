@@ -50,6 +50,17 @@
 It puts in the client DLLs you don't have yet, and brings the ones you have up to the **newest version**, straight from their authors' release pages, each file checked by its SHA-256 (see [Newest releases](#newest-releases)). Run it again any time to update.
 **On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal command does the same. **On a Mac?** See [Mac](#mac-crossover-whisky-wine).
 
+## 🧩 DMorph packs tab (3.0.0)
+
+DmorphOcto's models from later expansions (races, armour, weapons, glows, mounts, creatures), in packs you pick.
+
+- **Standard** (about 5 GB) is ticked for you: the core, all 23 races, weapons, glows and extras, and the armour pieces. **Later armour** (one pack per race) and **Creatures** are extra. A bold group row ticks or unticks the whole group.
+- Press **Install**: the packs download from our Cloudflare storage, each file is checked against its SHA-256, and a broken download carries on where it stopped. Unticking a pack you have asks whether to delete it.
+- **Also delete my old DMorph patches** removes the old `patch-?.mpq` files from before the packs (only ours: they hold `DmorphPort.txt`; the server's and pfUI's patches are never touched).
+- **Remove all DMorph packs** takes every DMorph pack and old patch out of `Data` (it asks first). Your addons stay.
+- The packs are named `Data\patch-Z-octo-<pack>.mpq`, so they use **no patch letter**: HD texture packs (Project Reforged's patch-A..E, T) fit beside them. The game loads such names only with DmorphHelper's archive switch, so Install also puts in DmorphHelper and the file `DmorphHelper_Archives.txt` next to WoW.exe.
+- What is in is kept in `DMorph-packs.json` in the game folder.
+
 ## Fresh install: the whole setup, step by step
 
 New OctoWoW install, or the DLLs or addons don't work? Do these in order.

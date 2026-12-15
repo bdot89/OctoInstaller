@@ -20,12 +20,12 @@
 # its addon (copied into Interface\AddOns, the old one kept in
 # DLL-backups\AddOns) and files it needs beside the DLL. What the index lists
 # but this leaves out, and why, is in README.txt.
-param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]$SnapshotCheck, [switch]$Notify, [string]$Tab = "", [switch]$PcReport)
+param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]$SnapshotCheck, [switch]$Notify, [string]$Tab = "", [switch]$PcReport, [string]$PackCmd = "", [string]$PackManifest = "")
 
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.9.2"
+$VERSION = "3.0.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1666,6 +1666,315 @@ function Remove-OwnDll([string]$game, $rec, [bool]$unlist, $say) {
   & $say ("{0}: taken off your list and out of dlls.txt - the game no longer loads it ({1} stays in the game folder)." -f $rec.Name, $rec.File) "good"
 }
 
+
+# ------------------------------------------------------------------ DMorph packs (3.0.0, 15 Dec 2026)
+# DmorphOcto's ported models as packs you pick (Core, Races, Weapons and extras, Later armour per race, Creatures),
+# downloaded from the dmorphpacks bucket on Cloudflare R2 (packs.json lists each archive's size and SHA-256).
+# They are named Data\patch-Z-octo-<pack>.mpq: no single patch letter is used, so HD texture packs (Project Reforged:
+# patch-A..E, T) fit beside them. The game only loads such names with DmorphHelper's archive switch, the file
+# DmorphHelper_Archives.txt next to WoW.exe (the helper also lifts the game's limit of 64 archives to 256).
+# Old DMorph patches (patch-?.mpq with DmorphPort.txt inside) can be removed here; nothing else in Data is ever touched.
+$PACKSURL = "https://pub-d6355cde372543b28b7731b86b8bca26.r2.dev/packs.json"
+$PACKSTATE = "DMorph-packs.json"        # in the game folder: which packs are in and each file's SHA-256
+$PACKSWITCH = "DmorphHelper_Archives.txt"
+$PACKMARKER = "DmorphPort.txt"
+try {
+  Add-Type -Language CSharp -TypeDefinition @'
+using System; using System.IO; using System.Text;
+namespace Octo {
+  // Just enough MPQ (v1) to ask "does this archive hold this file?", without unpacking anything.
+  public static class MpqLook {
+    static uint[] crypt;
+    static void Init() {
+      if (crypt != null) return;
+      crypt = new uint[0x500]; uint seed = 0x00100001;
+      for (int i = 0; i < 0x100; i++) for (int j = i, k = 0; k < 5; k++, j += 0x100) {
+        seed = (seed * 125 + 3) % 0x2AAAAB; uint a = (seed & 0xFFFF) << 16;
+        seed = (seed * 125 + 3) % 0x2AAAAB; crypt[j] = a | (seed & 0xFFFF);
+      }
+    }
+    static uint Hash(string s, int t) {
+      Init(); uint s1 = 0x7FED7FED, s2 = 0xEEEEEEEE;
+      foreach (char c0 in s.ToUpperInvariant()) { uint c = (uint)c0; s1 = crypt[t * 0x100 + c] ^ (s1 + s2); s2 = c + s1 + s2 + (s2 << 5) + 3; }
+      return s1;
+    }
+    public static bool Has(string path, string name) {
+      using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) {
+        var head = new byte[4096]; int got = f.Read(head, 0, head.Length); int off = -1;
+        for (int i = 0; i + 32 <= got; i += 512) if (head[i] == 'M' && head[i + 1] == 'P' && head[i + 2] == 'Q' && head[i + 3] == 0x1A) { off = i; break; }
+        if (off < 0) return false;
+        uint hto = BitConverter.ToUInt32(head, off + 16), hte = BitConverter.ToUInt32(head, off + 24);
+        if (hte == 0 || hte > (1u << 20)) return false;
+        var raw = new byte[hte * 16]; f.Seek(off + hto, SeekOrigin.Begin);
+        int r = 0; while (r < raw.Length) { int k = f.Read(raw, r, raw.Length - r); if (k <= 0) return false; r += k; }
+        uint key = Hash("(hash table)", 3), seed = 0xEEEEEEEE;
+        var t = new uint[hte * 4];
+        for (int i = 0; i < t.Length; i++) {
+          seed += crypt[0x400 + (key & 0xFF)]; uint v = BitConverter.ToUInt32(raw, i * 4) ^ (key + seed);
+          key = ((~key << 0x15) + 0x11111111) | (key >> 0x0B); seed = v + seed + (seed << 5) + 3; t[i] = v;
+        }
+        uint h0 = Hash(name, 0) % hte, a = Hash(name, 1), b = Hash(name, 2);
+        for (uint n = 0, i = h0; n < hte; n++, i = (i + 1) % hte) {
+          if (t[i * 4 + 3] == 0xFFFFFFFF) return false;
+          if (t[i * 4] == a && t[i * 4 + 1] == b && t[i * 4 + 3] != 0xFFFFFFFE) return true;
+        }
+        return false;
+      }
+    }
+  }
+}
+'@
+} catch { }
+
+# the game in THIS folder running? (another copy of WoW elsewhere doesn't matter; no path readable = assume it is)
+function Test-GameRunning([string]$game) {
+  $exe = [IO.Path]::GetFullPath((Join-Path $game "WoW.exe"))
+  foreach ($p in @(Get-Process -Name "WoW" -ErrorAction SilentlyContinue)) {
+    $path = $null; try { $path = $p.Path } catch { }
+    if ($path -and [IO.Path]::GetFullPath($path) -ieq $exe) { return $true }
+    if (-not $path) {
+      # (a game started as admin hides its path) a running WoW.exe can't be opened for writing
+      try { $f = [IO.File]::Open($exe, "Open", "ReadWrite", "None"); $f.Close() } catch { return $true }
+    }
+  }
+  return $false
+}
+function Get-PackManifest {
+  if ($PackManifest) { return (Get-Content -LiteralPath $PackManifest -Raw | ConvertFrom-Json) }   # (tests: a local packs.json)
+  $r = Invoke-WebRequest -Uri ($PACKSURL + "?t=" + [DateTime]::UtcNow.Ticks) -UseBasicParsing -Headers $headers -TimeoutSec 60
+  $m = ([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())) | ConvertFrom-Json
+  if ($m.format -ne 1) { throw "packs.json is a newer format - update the Octo Installer first." }
+  return $m
+}
+function Read-PackState([string]$game) {
+  $p = Join-Path $game $PACKSTATE
+  $s = @{}
+  if (Test-Path -LiteralPath $p) { try { (Get-Content -LiteralPath $p -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $s[$_.Name] = $_.Value } } catch { } }
+  return $s
+}
+function Save-PackState([string]$game, $state) {
+  ($state | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath (Join-Path $game $PACKSTATE) -Encoding UTF8
+}
+# What this PC has of a pack: "in" (every archive, same size and SHA-256 as packs.json), "update", "part" or "".
+function Get-PackHave([string]$game, $pack, $state) {
+  $data = Join-Path $game "Data"
+  $have = 0; $same = 0
+  foreach ($f in $pack.files) {
+    $p = Join-Path $data $f.name
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $have++
+    $st = $state[$f.name]
+    if ($st -and $st.sha256 -eq $f.sha256 -and $st.size -eq (Get-Item -LiteralPath $p).Length) { $same++ }
+  }
+  if ($have -eq 0) { return "" }
+  if ($same -eq @($pack.files).Count) { return "in" }
+  if ($have -eq @($pack.files).Count) { return "update" }
+  return "part"
+}
+# Every old DMorph archive in Data: patch*.mpq with DmorphPort.txt inside that isn't one of the packs.
+function Find-OldDmorphPatches([string]$game) {
+  $data = Join-Path $game "Data"
+  if (-not (Test-Path -LiteralPath $data)) { return @() }
+  return @(Get-ChildItem -LiteralPath $data -File | Where-Object {
+    $_.Name -match '^patch.*\.mpq$' -and $_.Name -notlike 'patch-Z-octo-*' -and $(try { [Octo.MpqLook]::Has($_.FullName, $PACKMARKER) } catch { $false })
+  })
+}
+# The ticked packs plus what they need (core and shared always).
+function Resolve-Packs($man, [string[]]$ids) {
+  $byId = @{}; foreach ($p in $man.packs) { $byId[$p.id] = $p }
+  $want = New-Object System.Collections.Generic.List[string]
+  $todo = New-Object System.Collections.Generic.Queue[string]
+  foreach ($i in @("core", "shared") + $ids) { if ($byId.ContainsKey($i)) { $todo.Enqueue($i) } }
+  while ($todo.Count) {
+    $i = $todo.Dequeue()
+    if ($want.Contains($i)) { continue }
+    $want.Add($i)
+    foreach ($n in @($byId[$i].needs)) { if ($n -and $byId.ContainsKey($n)) { $todo.Enqueue($n) } }
+  }
+  return @($man.packs | Where-Object { $want.Contains($_.id) })
+}
+# One file from the bucket into $dest: resumes a .part left by a broken download, checks the SHA-256.
+function Get-PackFile([string]$url, [string]$dest, [long]$size, [string]$sha, $say, [string]$label) {
+  $part = $dest + ".part"
+  for ($try = 1; $try -le 5; $try++) {
+    $from = $(if (Test-Path -LiteralPath $part) { (Get-Item -LiteralPath $part).Length } else { 0 })
+    if ($from -gt $size) { Remove-Item -LiteralPath $part; $from = 0 }
+    if ($from -lt $size) {
+      try {
+        $req = [Net.HttpWebRequest]::Create($url)
+        $req.UserAgent = "Octo-Installer"
+        $req.Timeout = 60000; $req.ReadWriteTimeout = 120000
+        if ($from -gt 0) { $req.AddRange([long]$from) }
+        $resp = $req.GetResponse()
+        $append = ($from -gt 0 -and [int]$resp.StatusCode -eq 206)
+        if (-not $append) { $from = 0 }
+        $in = $resp.GetResponseStream()
+        $out = New-Object IO.FileStream($part, $(if ($append) { [IO.FileMode]::Append } else { [IO.FileMode]::Create }), [IO.FileAccess]::Write)
+        try {
+          $buf = New-Object byte[] (1MB); $done = $from; $tick = [DateTime]::Now; $t0 = [DateTime]::Now; $start = $from
+          while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+            $out.Write($buf, 0, $n); $done += $n
+            if (([DateTime]::Now - $tick).TotalSeconds -ge 3) {
+              $tick = [DateTime]::Now
+              $rate = ($done - $start) / [Math]::Max(1, ([DateTime]::Now - $t0).TotalSeconds)
+              & $say ("  {0}: {1:0}% ({2:0} of {3:0} MB, {4:0.0} MB/s)" -f $label, (100.0 * $done / $size), ($done / 1MB), ($size / 1MB), ($rate / 1MB)) "dim"
+            }
+            if ($script:uiUp) { [Windows.Forms.Application]::DoEvents() }
+          }
+        } finally { $out.Close(); $in.Close(); $resp.Close() }
+      } catch {
+        & $say ("  {0}: the download stopped ({1}) - trying again ({2} of 5)..." -f $label, $_.Exception.Message, $try) "warn"
+        Start-Sleep -Seconds (3 * $try)
+        continue
+      }
+    }
+    if ((Get-Item -LiteralPath $part).Length -ne $size) { continue }
+    if ((Get-Sha $part) -ne $sha) { Remove-Item -LiteralPath $part; & $say ("  {0}: the file came down damaged - downloading it again..." -f $label) "warn"; continue }
+    if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
+    Move-Item -LiteralPath $part -Destination $dest
+    return
+  }
+  throw ("{0}: couldn't download it (5 tries)." -f $label)
+}
+# DmorphHelper with the archive switch (any helper whose DLL names DmorphHelper_Archives.txt), in dlls.txt.
+function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
+  $dll = Join-Path $game "DmorphHelper.dll"
+  $ok = $false
+  if (Test-Path -LiteralPath $dll) { $ok = ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))).Contains($PACKSWITCH) }
+  if (-not $ok) {
+    $x = @($man.extras | Where-Object { $_.id -eq "helper" })[0]
+    if (-not $x) { throw "packs.json has no helper." }
+    $tmp = Join-Path $env:TEMP ("DmorphHelper." + $stamp + ".dll")
+    Get-PackFile ($man.baseUrl + $x.file.key) $tmp $x.file.size $x.file.sha256 $say "DmorphHelper"
+    $had = Test-Path -LiteralPath $dll
+    if ($had) {
+      $backups = Join-Path $game "DLL-backups"
+      if (-not (Test-Path $backups)) { New-Item -ItemType Directory -Path $backups | Out-Null }
+      Copy-Item -LiteralPath $dll (Join-Path $backups ("DmorphHelper.dll.{0}.bak" -f $stamp)) -Force
+    }
+    Move-Item -LiteralPath $tmp -Destination $dll -Force
+    & $say $(if ($had) { "DmorphHelper: updated to the one that loads the packs (the old one is in DLL-backups)." } else { "DmorphHelper: in (it lets the game load the packs)." }) "good"
+  }
+  $list = Join-Path $game "dlls.txt"
+  $lines = @(); if (Test-Path -LiteralPath $list) { $lines = @(Get-Content -LiteralPath $list) }
+  if (-not @($lines | Where-Object { $_.Trim() -ieq "DmorphHelper.dll" }).Count) {
+    $out = New-Object System.Collections.Generic.List[string]; $put = $false
+    foreach ($l in $lines) { $out.Add($l); if (-not $put -and $l.Trim() -ieq "VanillaHelpers.dll") { $out.Add("DmorphHelper.dll"); $put = $true } }
+    if (-not $put) { $out.Add("DmorphHelper.dll") }
+    Set-Content -LiteralPath $list -Value $out -Encoding ASCII
+    & $say "DmorphHelper: added to dlls.txt." "good"
+  }
+  Set-Content -LiteralPath (Join-Path $game $PACKSWITCH) -Value "DMorph packs: lets the game load Data\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." -Encoding ASCII
+}
+function Install-PackAddon([string]$game, $man, [string]$stamp, $say) {
+  $x = @($man.extras | Where-Object { $_.id -eq "addon" })[0]
+  if (-not $x) { return }
+  $dst = Join-Path $game "Interface\AddOns\DMorph_Ported"
+  $state = Read-PackState $game
+  if ((Test-Path -LiteralPath $dst) -and $state["addon"] -and $state["addon"].sha256 -eq $x.file.sha256) { return }
+  $zip = Join-Path $env:TEMP ("DMorph_Ported." + $stamp + ".zip")
+  Get-PackFile ($man.baseUrl + $x.file.key) $zip $x.file.size $x.file.sha256 $say "DMorph_Ported"
+  $tmp = Join-Path $env:TEMP ("DMorph_Ported." + $stamp)
+  Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+  $src = Join-Path $tmp "DMorph_Ported"
+  if (-not (Test-Path -LiteralPath (Join-Path $src "DMorph_Ported.toc"))) { throw "DMorph_Ported.zip has no DMorph_Ported.toc." }
+  if (Test-Path -LiteralPath $dst) { Remove-Item -LiteralPath $dst -Recurse -Force }
+  Move-Item -LiteralPath $src -Destination $dst
+  Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+  $state = Read-PackState $game
+  $state["addon"] = @{ sha256 = $x.file.sha256; size = $x.file.size }
+  Save-PackState $game $state
+  & $say "DMorph_Ported (the list of ported models DmorphOcto reads): in." "good"
+}
+# Puts the ticked packs (and what they need) in; $removeOld also deletes the old DMorph patches.
+function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $say) {
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+  $data = Join-Path $game "Data"
+  $packs = Resolve-Packs $man $ids
+  $state = Read-PackState $game
+  $need = 0
+  foreach ($p in $packs) { foreach ($f in $p.files) { $st = $state[$f.name]; if (-not ($st -and $st.sha256 -eq $f.sha256 -and (Test-Path -LiteralPath (Join-Path $data $f.name)))) { $need += $f.size } } }
+  $free = (New-Object IO.DriveInfo((Get-Item -LiteralPath $game).PSDrive.Name)).AvailableFreeSpace
+  if ($need -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB to download, {1:0.0} GB free on that drive." -f ($need / 1GB), ($free / 1GB)) }
+  & $say ("{0} pack(s), {1:0.00} GB to download." -f $packs.Count, ($need / 1GB)) "info"
+  Install-PackHelper $game $man $stamp $say
+  Install-PackAddon $game $man $stamp $say
+  foreach ($p in $packs) {
+    $i = 0
+    foreach ($f in $p.files) {
+      $i++
+      $dest = Join-Path $data $f.name
+      $st = $state[$f.name]
+      if ($st -and $st.sha256 -eq $f.sha256 -and (Test-Path -LiteralPath $dest) -and (Get-Item -LiteralPath $dest).Length -eq $f.size) { continue }
+      $label = "{0} ({1} of {2})" -f $p.name, $i, @($p.files).Count
+      & $say ("{0}: downloading {1:0} MB..." -f $label, ($f.size / 1MB)) "info"
+      Get-PackFile ($man.baseUrl + $f.key) $dest $f.size $f.sha256 $say $label
+      $state[$f.name] = @{ sha256 = $f.sha256; size = $f.size; pack = $p.id }
+      Save-PackState $game $state
+    }
+    # a pack's old parts that packs.json no longer names (it was split differently)
+    $names = @($p.files | ForEach-Object { $_.name })
+    Get-ChildItem -LiteralPath $data -Filter ("patch-Z-octo-{0}*.mpq" -f $p.id) | Where-Object { $_.Name -match ("^patch-Z-octo-{0}(-\d+)?\.mpq$" -f [regex]::Escape($p.id)) -and $names -notcontains $_.Name } | ForEach-Object {
+      Remove-Item -LiteralPath $_.FullName -Force; $state.Remove($_.Name); & $say ("  {0}: an old part removed." -f $_.Name) "dim"
+    }
+    Save-PackState $game $state
+    & $say ("{0}: in." -f $p.name) "good"
+  }
+  if ($removeOld) {
+    $old = Find-OldDmorphPatches $game
+    foreach ($o in $old) { Remove-Item -LiteralPath $o.FullName -Force; & $say ("Old DMorph patch removed: {0} ({1:0} MB)." -f $o.Name, ($o.Length / 1MB)) "good" }
+    if (-not $old.Count) { & $say "No old DMorph patches found." "dim" }
+  }
+  return ("DMorph packs: done ({0} pack(s)). Start the game as usual." -f $packs.Count)
+}
+# Takes ticked packs out (core and shared stay while any other pack is in).
+function Remove-Packs([string]$game, $man, [string[]]$ids, $say) {
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  $data = Join-Path $game "Data"
+  $state = Read-PackState $game
+  foreach ($p in @($man.packs | Where-Object { $ids -contains $_.id })) {
+    Get-ChildItem -LiteralPath $data -Filter ("patch-Z-octo-{0}*.mpq" -f $p.id) | Where-Object { $_.Name -match ("^patch-Z-octo-{0}(-\d+)?\.mpq$" -f [regex]::Escape($p.id)) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; $state.Remove($_.Name) }
+    & $say ("{0}: removed." -f $p.name) "good"
+  }
+  Save-PackState $game $state
+}
+# Everything DMorph out of Data: every pack, every old DMorph patch, the switch file and the pack list. Addons stay.
+function Clear-AllPacks([string]$game, $say) {
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  $data = Join-Path $game "Data"
+  $n = 0; $mb = 0
+  foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.mpq") + @(Find-OldDmorphPatches $game)) { $mb += $f.Length / 1MB; Remove-Item -LiteralPath $f.FullName -Force; $n++ }
+  Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.part" -ErrorAction SilentlyContinue | Remove-Item -Force
+  Remove-Item -LiteralPath (Join-Path $game $PACKSWITCH) -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $game $PACKSTATE) -ErrorAction SilentlyContinue
+  & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch file is gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
+}
+
+# -PackCmd (no window): list | old | install:<id,id>[:removeold] | remove:<id,id> | purge
+if ($PackCmd) {
+  $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
+  if (-not $g) { Write-Host "No game folder found (pass -GameDir)."; exit 1 }
+  $sayHost = { param($m, $c) Write-Host $m }
+  try {
+    $parts = $PackCmd.Split(":")
+    switch ($parts[0]) {
+      "old" { Find-OldDmorphPatches $g | ForEach-Object { Write-Host ("{0}  {1:0} MB" -f $_.Name, ($_.Length / 1MB)) } }
+      "purge" { Clear-AllPacks $g $sayHost }
+      default {
+        $man = $(if ($PackManifest) { Get-Content -LiteralPath $PackManifest -Raw | ConvertFrom-Json } else { Get-PackManifest })
+        $state = Read-PackState $g
+        if ($parts[0] -eq "list") { foreach ($p in $man.packs) { Write-Host ("{0,-26} {1,-20} {2,7:0} MB  std={3}  have={4}" -f $p.id, $p.group, ($p.size / 1MB), $p.standard, (Get-PackHave $g $p $state)) } }
+        elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost) }
+        elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
+        else { throw "unknown -PackCmd" }
+      }
+    }
+    exit 0
+  } catch { Write-Host ("Not done: " + $_.Exception.Message); exit 1 }
+}
+
 # (2.3.0) -PcReport: write Interface\AddOns\OctoPC for pfUI Octo and stop (no window)
 if ($PcReport) {
   $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
@@ -1810,13 +2119,14 @@ $dirState = Label "" 22 130 $W 22 $dim
 # ---- the two tabs: big buttons over a page each
 $tabAdd = Button "Addons" 22 160 210 $accent
 $tabDll = Button "DLLs" 240 160 210 $accent
-foreach ($t in @($tabAdd, $tabDll)) { $t.Height = 42; $t.Font = $big }
+$tabPk = Button "DMorph packs" 458 160 210 $accent
+foreach ($t in @($tabAdd, $tabDll, $tabPk)) { $t.Height = 42; $t.Font = $big }
 $tabLine = New-Object Windows.Forms.Panel
 $tabLine.Location = New-Object Drawing.Point(22, 202)
 $tabLine.Size = New-Object Drawing.Size($W, 2)
 $tabLine.BackColor = $accent
 $form.Controls.Add($tabLine)
-$tabHint = Label "" 462 172 ($W - 440) 22 $dim
+$tabHint = Label "" 676 172 ($W - 654) 22 $dim
 $tabHint.TextAlign = "MiddleRight"
 $pageTop = 216
 function New-Page {
@@ -1829,6 +2139,8 @@ function New-Page {
 }
 $pageAdd = New-Page
 $pageDll = New-Page
+$pagePk = New-Page
+$script:uiUp = $true
 
 # ================================================================== DLLs page
 $script:into = $pageDll
@@ -2007,6 +2319,154 @@ $amPage = $addMenu.Items.Add("Open its page")
 $amFolder = $addMenu.Items.Add("Open its folder")
 $amRemove = $addMenu.Items.Add("Remove...")
 
+
+# ================================================================== DMorph packs page (3.0.0, user: "make sure its simple")
+# One line on top, one list (a bold row per group ticks the whole group), three tick buttons, Remove all, Install.
+$script:into = $pagePk
+Label "Tick what you want and press Install (close the game first). Standard is ticked for you." 22 0 $W 22 $fg | Out-Null
+$pkView = New-Object Windows.Forms.ListView
+$pkView.CheckBoxes = $true
+$pkView.Location = New-Object Drawing.Point(22, 30)
+$pkView.Size = New-Object Drawing.Size($W, 200)
+$pkView.View = "Details"
+$pkView.FullRowSelect = $true
+$pkView.BackColor = $panel
+$pkView.ForeColor = $fg
+$pkView.BorderStyle = "FixedSingle"
+$pkView.HeaderStyle = "Nonclickable"
+$pkView.ShowItemToolTips = $true
+[void]$pkView.Columns.Add("Pack", 420)
+[void]$pkView.Columns.Add("Size", 120)
+[void]$pkView.Columns.Add("Installed", ($W - 22 - 420 - 120))
+$pagePk.Controls.Add($pkView)
+$pkSum = Label "" 22 0 ($W - 330) 22 $dim
+$pkOld = New-Object Windows.Forms.CheckBox
+$pkOld.Text = "Also delete my old DMorph patches (from before the packs)"
+$pkOld.Location = New-Object Drawing.Point(22, 0)
+$pkOld.Size = New-Object Drawing.Size(($W - 330), 24)
+$pkOld.ForeColor = $fg
+$pagePk.Controls.Add($pkOld)
+$pkStd = Button "Standard" 22 0 110 $dim
+$pkAll = Button "Everything" 140 0 110 $dim
+$pkNone = Button "Nothing" 258 0 110 $dim
+$pkPurge = Button "Remove all DMorph packs" (22 + $W - 170 - 8 - 232) 0 232 $red
+$pkInstall = Button "Install" (22 + $W - 170) 0 170 $green
+
+$script:packMan = $null
+$script:pkBusy = $false
+function Format-Size([long]$b) { if ($b -ge 1GB) { return "{0:0.0} GB" -f ($b / 1GB) } return "{0:0} MB" -f ($b / 1MB) }
+function Get-PackItems { return @($pkView.Items | Where-Object { $_.Tag -and -not $_.Tag.header }) }
+function Show-PackSum {
+  if (-not $script:packMan) { $pkSum.Text = ""; return }
+  $ids = @(Get-PackItems | Where-Object { $_.Checked } | ForEach-Object { $_.Tag.id })
+  $all = Resolve-Packs $script:packMan $ids
+  $pkSum.Text = "You picked {0} - {1} pack(s) with what they need." -f (Format-Size (($all | Measure-Object -Property size -Sum).Sum)), @($all).Count
+}
+# a group's bold row: ticked when every pack in it is
+function Sync-PackHeaders {
+  $script:pkBusy = $true
+  foreach ($h in @($pkView.Items | Where-Object { $_.Tag.header })) {
+    $in = @(Get-PackItems | Where-Object { $_.Tag.group -eq $h.Tag.header })
+    $h.Checked = ($in.Count -gt 0 -and @($in | Where-Object { -not $_.Checked }).Count -eq 0)
+  }
+  $script:pkBusy = $false
+}
+function Show-Packs([bool]$fetch) {
+  $g = $dirBox.Text.Trim()
+  if ($fetch -or -not $script:packMan) {
+    try { $script:packMan = Get-PackManifest } catch { $script:packMan = $null; Say ("DMorph packs: couldn't get the pack list (" + $_.Exception.Message + ").") "warn"; return }
+  }
+  $ticked = @{}; foreach ($it in Get-PackItems) { $ticked[$it.Tag.id] = $it.Checked }
+  $fresh = ($ticked.Count -eq 0)
+  $state = $(if (Test-GameDir $g) { Read-PackState $g } else { @{} })
+  $script:pkBusy = $true
+  $pkView.BeginUpdate()
+  $pkView.Items.Clear()
+  $boldF = New-Object Drawing.Font($pkView.Font, [Drawing.FontStyle]::Bold)
+  foreach ($grp in @($script:packMan.packs | ForEach-Object { $_.group } | Select-Object -Unique)) {
+    $in = @($script:packMan.packs | Where-Object { $_.group -eq $grp })
+    $h = New-Object Windows.Forms.ListViewItem(("{0}  ({1})" -f $grp, $in.Count))
+    $h.Font = $boldF; $h.ForeColor = $accent; $h.UseItemStyleForSubItems = $true
+    [void]$h.SubItems.Add((Format-Size (($in | Measure-Object -Property size -Sum).Sum)))
+    [void]$h.SubItems.Add("")
+    $h.Tag = @{ header = $grp }
+    $h.ToolTipText = "Tick or untick the whole group."
+    [void]$pkView.Items.Add($h)
+    foreach ($p in $in) {
+      $it = New-Object Windows.Forms.ListViewItem(("      " + $p.name))
+      $it.UseItemStyleForSubItems = $false
+      [void]$it.SubItems.Add((Format-Size $p.size))
+      $have = $(if (Test-GameDir $g) { Get-PackHave $g $p $state } else { "" })
+      $s = $it.SubItems.Add($(switch ($have) { "in" { "yes" } "update" { "update ready" } "part" { "partly" } default { "" } }))
+      $s.ForeColor = $(if ($have -eq "in") { $green } else { $gold })
+      $it.Tag = $p
+      $it.ToolTipText = $p.description + $(if (@($p.needs).Count) { "`nComes with what it needs." } else { "" })
+      $it.Checked = $(if ($fresh) { [bool]$p.standard -or $have -ne "" } elseif ($ticked.ContainsKey($p.id)) { $ticked[$p.id] } else { [bool]$p.standard })
+      if ($p.id -in @("core", "shared")) { $it.Checked = $true }
+      [void]$pkView.Items.Add($it)
+    }
+  }
+  $pkView.EndUpdate()
+  $script:pkBusy = $false
+  Sync-PackHeaders
+  Show-PackSum
+}
+$pkView.Add_ItemChecked({
+  param($s, $e)
+  if ($script:pkBusy -or -not $e.Item.Tag) { return }
+  $script:pkBusy = $true
+  if ($e.Item.Tag.header) {
+    foreach ($it in Get-PackItems) { if ($it.Tag.group -eq $e.Item.Tag.header) { $it.Checked = $e.Item.Checked -or $it.Tag.id -in @("core", "shared") } }
+  } elseif ($e.Item.Tag.id -in @("core", "shared") -and -not $e.Item.Checked) { $e.Item.Checked = $true }
+  $script:pkBusy = $false
+  Sync-PackHeaders
+  Show-PackSum
+})
+function Set-PackTicks($pick) {
+  $script:pkBusy = $true
+  foreach ($it in Get-PackItems) { $it.Checked = [bool](& $pick $it.Tag) -or $it.Tag.id -in @("core", "shared") }
+  $script:pkBusy = $false
+  Sync-PackHeaders; Show-PackSum
+}
+$pkStd.Add_Click({ Set-PackTicks { param($p) $p.standard } })
+$pkAll.Add_Click({ Set-PackTicks { param($p) $true } })
+$pkNone.Add_Click({ Set-PackTicks { param($p) $false } })
+$pkInstall.Add_Click({
+  $g = $dirBox.Text.Trim()
+  if (-not (Test-GameDir $g)) { Say "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
+  if (-not $script:packMan) { Show-Packs $true; if (-not $script:packMan) { return } }
+  $ids = @(Get-PackItems | Where-Object { $_.Checked } | ForEach-Object { $_.Tag.id })
+  $state = Read-PackState $g
+  $off = @(Get-PackItems | Where-Object { -not $_.Checked -and (Get-PackHave $g $_.Tag $state) -ne "" } | ForEach-Object { $_.Tag })
+  $r = "No"
+  if ($off.Count) {
+    $q = "You unticked packs you have:`n`n" + (($off | ForEach-Object { "  - " + $_.name + " (" + (Format-Size $_.size) + ")" }) -join "`n") + "`n`nDelete them?"
+    $r = [Windows.Forms.MessageBox]::Show($form, $q, "DMorph packs", "YesNoCancel", "Question")
+    if ($r -eq "Cancel") { return }
+  }
+  $log.Clear()
+  Set-Busy $true
+  try {
+    if ($r -eq "Yes") { Remove-Packs $g $script:packMan @($off | ForEach-Object { $_.id }) ${function:Say} }
+    $msg = Install-Packs $g $script:packMan $ids $pkOld.Checked ${function:Say}
+    Say "" ""; Say $msg "good"
+  } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
+  finally { Set-Busy $false; Show-Packs $false }
+})
+$pkPurge.Add_Click({
+  $g = $dirBox.Text.Trim()
+  if (-not (Test-GameDir $g)) { Say "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
+  $packs = @(Get-ChildItem -LiteralPath (Join-Path $g "Data") -File -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue)
+  $old = @(Find-OldDmorphPatches $g)
+  if (-not ($packs.Count + $old.Count)) { Say "There are no DMorph packs in this game folder." "dim"; return }
+  $gb = ((@($packs) + @($old) | Measure-Object -Property Length -Sum).Sum) / 1GB
+  $q = ("Delete every DMorph pack and old DMorph patch ({0:0.0} GB)?`n`nYour addons and the game's own files stay." -f $gb)
+  if ([Windows.Forms.MessageBox]::Show($form, $q, "Remove all DMorph packs", "YesNo", "Warning") -ne "Yes") { return }
+  Set-Busy $true
+  try { Clear-AllPacks $g ${function:Say} } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
+  finally { Set-Busy $false; Show-Packs $false }
+})
+
 # ================================================================== under both pages
 $script:into = $form
 $progHead = Label "Progress" 22 0 300 22 $dim $bold
@@ -2052,6 +2512,10 @@ function Set-Layout([int]$moreRows, [int]$logH) {
   $pageH = $y + 36
   $pageDll.Height = $pageH
   $pageAdd.Height = $pageH
+  $pagePk.Height = $pageH
+  foreach ($b in @($pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)) { $b.Top = $y }
+  $pkOld.Top = $y - 30; $pkSum.Top = $y - 54
+  $pkView.Height = [Math]::Max(80, $pkSum.Top - 6 - $pkView.Top)
   foreach ($b in @($addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll)) { $b.Top = $y }
   $startupBox.Top = $y - 30
   $addView.Height = [Math]::Max(80, $startupBox.Top - 6 - $addView.Top)
@@ -2147,7 +2611,7 @@ function Say([string]$text, [string]$kind) {
 $script:curTab = ""
 $script:ready = 0
 function Show-TabLooks {
-  foreach ($t in @(@($tabAdd, "Addons"), @($tabDll, "DLLs"))) {
+  foreach ($t in @(@($tabAdd, "Addons"), @($tabDll, "DLLs"), @($tabPk, "Packs"))) {
     $b, $name = $t[0], $t[1]
     if ($script:curTab -eq $name) {
       $b.BackColor = $accent; $b.ForeColor = $bg; $b.FlatAppearance.BorderColor = $accent
@@ -2162,10 +2626,13 @@ function Select-Tab([string]$name) {
   $script:curTab = $name
   $pageAdd.Visible = ($name -eq "Addons")
   $pageDll.Visible = ($name -eq "DLLs")
+  $pagePk.Visible = ($name -eq "Packs")
+  if ($name -eq "Packs" -and -not $script:packMan) { Show-Packs $true }
   Show-TabLooks
 }
 $tabAdd.Add_Click({ Select-Tab "Addons" })
 $tabDll.Add_Click({ Select-Tab "DLLs" })
+$tabPk.Add_Click({ Select-Tab "Packs" })
 
 # ---- the DLLs page
 function Refresh-State {
@@ -2247,7 +2714,7 @@ $oursBtn.Add_Click({
 })
 $none.Add_Click({ foreach ($v in $views) { foreach ($it in $v.Items) { $it.Checked = $false } } })
 
-$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll)
+$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)
 function Set-Busy([bool]$on) {
   foreach ($b in $busyList) { $b.Enabled = -not $on }
   $form.Cursor = $(if ($on) { [Windows.Forms.Cursors]::WaitCursor } else { [Windows.Forms.Cursors]::Default })
@@ -2549,7 +3016,7 @@ $dirBox.Text = $(if ($GameDir) { $GameDir } else { Find-GameDir })
 Refresh-State
 # which tab first: -Tab; else the DLLs when one our addons need is missing; else the Addons
 $first = $Tab
-if ($first -notin @("Addons", "DLLs")) {
+if ($first -notin @("Addons", "DLLs", "Packs")) {
   $first = "Addons"
   foreach ($it in $viewOurs.Items) { if (-not $it.Tag.Optional -and $it.SubItems[1].Text -match "^not installed") { $first = "DLLs" } }
 }
@@ -2592,6 +3059,14 @@ if ($Snapshot) {
   $form.Show()
   for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
   if ($SnapshotCheck) { Run $true }
+  # (3.0.0) OCTO_DRAW=1: the window drawn into the picture (no copy of the screen)
+  if ($env:OCTO_DRAW -eq "1") {
+    $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
+    $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
+    $bmp.Save($Snapshot, [Drawing.Imaging.ImageFormat]::Png)
+    $form.Close()
+    return
+  }
   for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
   # the screen is copied in real pixels: scaled displays (150% ...) make the
   # window that much bigger there
