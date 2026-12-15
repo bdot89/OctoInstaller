@@ -1,4 +1,4 @@
-﻿# Octo Installer (9 Nov 2026) - an install / update tool for the client DLLs,
+# Octo Installer (9 Nov 2026) - an install / update tool for the client DLLs,
 # for players without pfUI Octo. User: "a file that opens a UI on your
 # computer. Here you can select in a tick box which DLLs you want. Then press a
 # button to install them the same way ours does. It should be really easy to
@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.1.1"
+$VERSION = "3.1.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1840,10 +1840,12 @@ function Get-PackFile([string]$url, [string]$dest, [long]$size, [string]$sha, $s
 function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
   $dll = Join-Path $game "DmorphHelper.dll"
   $ok = $false
-  if (Test-Path -LiteralPath $dll) { $ok = ([Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($dll))).Contains($PACKSWITCH) }
+  $x = @($man.extras | Where-Object { $_.id -eq "helper" })[0]
+  if (-not $x) { throw "packs.json has no helper." }
+  # (3.1.2) the helper the packs list names: a newer DMorph needs its newer helper (v38: morphs without hovering),
+  # so any other copy is replaced (kept in DLL-backups); before, only one without the pack switch was.
+  if (Test-Path -LiteralPath $dll) { $ok = (Get-FileHash -LiteralPath $dll -Algorithm SHA256).Hash -eq $x.file.sha256 }
   if (-not $ok) {
-    $x = @($man.extras | Where-Object { $_.id -eq "helper" })[0]
-    if (-not $x) { throw "packs.json has no helper." }
     $tmp = Join-Path $env:TEMP ("DmorphHelper." + $stamp + ".dll")
     Get-PackFile ($man.baseUrl + $x.file.key) $tmp $x.file.size $x.file.sha256 $say "DmorphHelper"
     $had = Test-Path -LiteralPath $dll
@@ -1853,7 +1855,7 @@ function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
       Copy-Item -LiteralPath $dll (Join-Path $backups ("DmorphHelper.dll.{0}.bak" -f $stamp)) -Force
     }
     Move-Item -LiteralPath $tmp -Destination $dll -Force
-    & $say $(if ($had) { "DmorphHelper: updated to the one that loads the packs (the old one is in DLL-backups)." } else { "DmorphHelper: in (it lets the game load the packs)." }) "good"
+    & $say $(if ($had) { "DmorphHelper: updated to the newest (the old one is in DLL-backups)." } else { "DmorphHelper: in (it lets the game load the packs)." }) "good"
   }
   $list = Join-Path $game "dlls.txt"
   $lines = @(); if (Test-Path -LiteralPath $list) { $lines = @(Get-Content -LiteralPath $list) }
@@ -2064,7 +2066,11 @@ if ($Notify) {
       $man = Get-PackManifest
       $due = Get-PackDue $GameDir $man
       # DMorph_Ported (the look list + this notice) changes on its own too: 2 MB, put in while the game is closed
-      if (-not $prun -and -not $due.Count) { try { Install-PackAddon $GameDir $man (Get-Date -Format "yyyyMMdd-HHmmss") $quiet } catch { } }
+      if (-not $prun -and -not $due.Count) {
+        $st = Get-Date -Format "yyyyMMdd-HHmmss"
+        try { Install-PackAddon $GameDir $man $st $quiet } catch { }
+        try { Install-PackHelper $GameDir $man $st $quiet } catch { }   # (3.1.2) a newer helper too
+      }
       if ($due.Count -and -not $prun) {
         try { [void](Install-Packs $GameDir $man @($due | ForEach-Object { $_.id }) $false $quiet) } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} packs: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
         $due2 = Get-PackDue $GameDir $man
