@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "2.9.1"
+$VERSION = "2.9.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -168,8 +168,12 @@ function Get-Release($d, [string]$leaf) {
     if (Test-RelHasFile $rel $leaf) { return $rel }
   } catch { $limited = (-not $d.Api) -and ($script:ghLimited -or (Get-Code $_) -in 403, 429) }
   if (-not $limited) {
-    try { return (Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30) }
+    try { $rel = Invoke-RestMethod -Uri ($api + $d.Repo + "/releases/tags/" + [Uri]::EscapeDataString($d.Tag)) -Headers $headers -TimeoutSec 30 }
     catch { if ($d.Api -or (Get-Code $_) -notin 403, 429) { throw } }
+    # (2.9.2, 15 Dec 2026) octowow.st's BlazingFast guard answers 200 with a "Just a moment please..." HTML page, not
+    # the release: say so instead of "the release has no TotemCircles.dll" with an empty version
+    if ($rel -is [string]) { throw "the site sent a browser check page instead of the release - try again later, or download it from its page (right-click > Open its page)" }
+    if ($rel) { return $rel }
   }
   # (2.9.1, 13 Dec 2026: "couldn't reach its download site (403)" for every GitHub DLL) GitHub's API answers only 60
   # questions an hour per internet address (a shared one too); its normal release pages have no such limit
@@ -1247,6 +1251,8 @@ function Get-Latest($a) {
   $br = $a.Branch
   if (-not $br) {
     $info = Invoke-RestMethod -Uri $api -Headers $headers -TimeoutSec 30
+    # (2.9.2) octowow.st's BlazingFast guard: an HTML "Just a moment please..." page instead of the answer
+    if ($info -is [string]) { throw "the site sent a browser check page instead of an answer - try again later" }
     $br = $info.default_branch
     if (-not $br) { throw "the repository has no branch yet" }
   }
