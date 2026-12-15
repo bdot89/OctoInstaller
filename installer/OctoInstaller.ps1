@@ -1307,6 +1307,29 @@ function Find-AddonFolders([string]$root) {
   }
   return $picked
 }
+# (2.9.2, 15 Dec 2026, user: "we need to make sure big wigs the new one works") Hapto's OctoWoW BigWigs keeps its
+# boss modules as load-on-demand addons inside its own folder (Raids\MC\BigWigs_MC.toc). The game only sees direct
+# children of Interface\AddOns, so - like the addon's own tools\link-lod-addons.bat - each nested <Name>_<X>.toc
+# folder gets a junction Interface\AddOns\<Name>_<X> (no admin rights needed). A real folder of that name is left.
+function Add-NestedAddonLinks([string]$addons, [string]$dst, [string]$name, $say) {
+  $n = 0
+  foreach ($t in @(Get-ChildItem -Path $dst -Recurse -File -Filter ($name + "_*.toc") -ErrorAction SilentlyContinue)) {
+    $sub = [IO.Path]::GetFileNameWithoutExtension($t.Name)
+    if ($t.Directory.FullName -ieq $dst) { continue }
+    $link = Join-Path $addons $sub
+    if (Test-Path (Join-Path $link $t.Name)) {
+      $it = Get-Item $link -Force
+      if ($it.LinkType -ne "Junction" -or (@($it.Target)[0] -ieq $t.Directory.FullName)) { continue }
+      [IO.Directory]::Delete($link)   # (a junction to an old place: only the link goes)
+    } elseif (Test-Path $link) {
+      & $say ("  {0}: Interface\AddOns\{0} is another folder - left as it is, so this pack is not seen by the game." -f $sub) "warn"
+      continue
+    }
+    try { New-Item -ItemType Junction -Path $link -Target $t.Directory.FullName -ErrorAction Stop | Out-Null; $n++ }
+    catch { & $say ("  {0}: couldn't link it ({1})." -f $sub, (Get-Why $_)) "warn" }
+  }
+  if ($n) { & $say ("  {0}: {1} module pack(s) linked into Interface\AddOns so the game sees them." -f $name, $n) "good" }
+}
 # keep the newest $keep backups of one addon
 function Remove-OldBackups([string]$game, [string]$name, [int]$keep = 3) {
   $dir = Join-Path $game "DLL-backups\AddOns"
@@ -1378,6 +1401,7 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
       }
       $ver = Get-TocVersion (Join-Path $dst ($f.Name + ".toc"))
       & $say ("  {0}{1}: {2}." -f $f.Name, $(if ($ver) { " " + $ver } else { "" }), $(if ($was) { "updated (the old one is in DLL-backups\AddOns)" } else { "installed in Interface\AddOns" })) "good"
+      Add-NestedAddonLinks $addons $dst $f.Name $say
     }
     $mainToc = Join-Path $addons ($found[0].Name + "\" + $found[0].Name + ".toc")
     $rec.Folders = @($found | ForEach-Object { $_.Name })
@@ -1467,7 +1491,7 @@ function Set-StartupCheck([bool]$on, [string]$game) {
   $s.TargetPath = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
   $s.Arguments = ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Notify -GameDir "{1}"' -f $PSCommandPath, $game)
   $s.WindowStyle = 7
-  $s.Description = "Octo Installer: tells you when an addon update is ready"
+  $s.Description = "Octo Installer: puts new DLL and addon versions in when Windows starts"
   $s.Save()
 }
 
@@ -1662,15 +1686,32 @@ if ($Notify) {
   Start-Sleep -Seconds 45   # (the internet is often not up yet right after Windows starts)
   if (-not (Test-GameDir $GameDir)) { exit 0 }
   try { [void](Write-PcReport $GameDir) } catch { }
+  # (2.9.2, 15 Dec 2026, user: "THEY SHOULD FETCH ALL NEW UPDATES AUTOMATICALLY") it no longer only tells: it puts
+  # every new version in by itself - the DLLs you have and every followed addon - unless the game is running
+  $quiet = { param($m, $c) }
+  $running = @(Get-Process -Name "WoW" -ErrorAction SilentlyContinue).Count -gt 0
+  $names = @()
+  if (-not $running) {
+    $have = @($DLLS | Where-Object { $_.File -and (Test-Path (Join-Path $GameDir $_.File)) })
+    $before = @{}; foreach ($d in $have) { $before[$d.Name] = Get-Sha (Join-Path $GameDir $d.File) }
+    try { [void](Invoke-Install $GameDir $have $false $quiet) } catch { }
+    foreach ($d in $have) { $p = Join-Path $GameDir $d.File; if ((Test-Path $p) -and (Get-Sha $p) -ne $before[$d.Name]) { $names += $d.Name } }
+  }
   $list = Read-AddonList $GameDir
-  if ($list.Count -eq 0) { exit 0 }
-  $n = @(Update-AddonStatus $GameDir $list 0 $null)[-1]
+  if ($list.Count -gt 0) { [void](@(Update-AddonStatus $GameDir $list 0 $null)[-1]) }
+  $ready = @($list | Where-Object { $_.Latest -and $_.Sha -and $_.Latest -ne $_.Sha })
+  $left = @()
+  foreach ($r in $ready) {
+    if ($running) { $left += $r.Name; continue }
+    try { [void](Install-GitAddon $GameDir $r $null $list $quiet); $names += $r.Name } catch { $left += $r.Name }
+    Save-AddonList $GameDir $list
+  }
+  $n = $names.Count + $left.Count
   if (-not $n) { exit 0 }
-  $names = @($list | Where-Object { $_.Latest -and $_.Sha -and $_.Latest -ne $_.Sha } | ForEach-Object { $_.Name })
   $ni = New-Object Windows.Forms.NotifyIcon
   $ni.Icon = [Drawing.SystemIcons]::Information
   try { $ni.Icon = [Drawing.Icon]::ExtractAssociatedIcon((Join-Path $GameDir "WoW.exe")) } catch { }
-  $ni.Text = "Octo Installer - addon updates ready"
+  $ni.Text = "Octo Installer - updates"
   $ni.Visible = $true
   $open = {
     Start-Process $script:psexe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Tab Addons -GameDir "{1}"' -f $script:me, $GameDir)
@@ -1678,8 +1719,10 @@ if ($Notify) {
   }
   $ni.Add_BalloonTipClicked($open)
   $ni.Add_Click($open)
-  $ni.ShowBalloonTip(30000, ("{0} addon update{1} ready" -f $n, $(if ($n -ne 1) { "s" } else { "" })),
-                     (($names -join ", ") + " - click here to open the Octo Installer and update."), "Info")
+  $body = ""
+  if ($names.Count) { $body += "Updated: " + ($names -join ", ") + ". " }
+  if ($left.Count) { $body += "Not yet" + $(if ($running) { " (the game is running)" } else { "" }) + ": " + ($left -join ", ") + " - click to open the Octo Installer." }
+  $ni.ShowBalloonTip(30000, ("Octo Installer: {0} update{1}" -f $n, $(if ($n -ne 1) { "s" } else { "" })), $body.Trim(), "Info")
   # (the taskbar icon stays for 15 minutes, so the pop-up can still be clicked from the notification list)
   $quit = New-Object Windows.Forms.Timer
   $quit.Interval = 15 * 60 * 1000
@@ -1941,7 +1984,7 @@ $addView.ShowItemToolTips = $true
 [void]$addView.Columns.Add("From", ($W - 22 - 200 - 110 - 120 - 250))
 $pageAdd.Controls.Add($addView)
 $startupBox = New-Object Windows.Forms.CheckBox
-$startupBox.Text = "Tell me when an addon update is ready (a quick look each time Windows starts - a pop-up only when there is one)"
+$startupBox.Text = "Update automatically: each time Windows starts, new DLL and addon versions go in by themselves (a pop-up says what changed)"
 $startupBox.Location = New-Object Drawing.Point(22, 0)
 $startupBox.Size = New-Object Drawing.Size($W, 24)
 $startupBox.ForeColor = $fg
@@ -2462,13 +2505,20 @@ $amFolder.Add_Click({
 })
 $amRemove.Add_Click({ Remove-Picked })
 
+# (2.9.2) automatic updates are ON unless the player switched them off (that choice is remembered in this file)
+$script:noAuto = Join-Path $env:APPDATA "OctoInstaller-noauto.txt"
+if (-not $Snapshot -and -not (Test-Path (Get-StartupLink)) -and -not (Test-Path $script:noAuto)) {
+  $g0 = $(if ($GameDir) { $GameDir } else { Find-GameDir })
+  if (Test-GameDir $g0) { try { Set-StartupCheck $true $g0 } catch { } }
+}
 $startupBox.Checked = Test-Path (Get-StartupLink)
 $startupBox.Add_CheckedChanged({
   $g = $dirBox.Text.Trim()
   if ($startupBox.Checked -and -not (Test-GameDir $g)) { $startupBox.Checked = $false; Say "Pick your game folder first." "warn"; return }
   try {
+    if ($startupBox.Checked) { Remove-Item $script:noAuto -ErrorAction SilentlyContinue } else { Set-Content $script:noAuto "off" }
     Set-StartupCheck $startupBox.Checked $g
-    Say $(if ($startupBox.Checked) { "On: when Windows starts, the installer looks for addon updates once and pops up only when one is ready." } else { "Off: no more looks when Windows starts." }) "good"
+    Say $(if ($startupBox.Checked) { "On: each time Windows starts, new DLL and addon versions go in by themselves." } else { "Off: no more looks when Windows starts." }) "good"
   } catch { Say ("Couldn't change that: " + $_.Exception.Message) "bad" }
 })
 
@@ -2513,7 +2563,13 @@ $form.Add_Shown({
         $all = Read-AddonList $g
         $n = @(Update-AddonStatus $g $all 20 $null)[-1]
         Show-Addons
-        if ($n -gt 0) { Say ("{0} addon update{1} ready - Addons tab > Update all." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "warn" }
+        # (2.9.2, user: "THEY SHOULD FETCH ALL NEW UPDATES AUTOMATICALLY") new addon versions go straight in
+        if ($n -gt 0) {
+          $todo = @($script:addons | Where-Object { Test-Ready $_ })
+          if (@(Get-Process -Name "WoW" -ErrorAction SilentlyContinue).Count -gt 0) {
+            Say ("{0} addon update{1} ready - close the game, then press Update all." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "warn"
+          } elseif ($todo.Count) { Say ("{0} addon update{1} found - putting them in now..." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "info"; Update-These $todo }
+        }
       } catch { Show-Addons }
     })
     $t.Start()
