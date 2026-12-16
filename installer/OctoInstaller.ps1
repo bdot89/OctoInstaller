@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.1.4"
+$VERSION = "3.2.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1963,6 +1963,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
     foreach ($o in $old) { Remove-Item -LiteralPath $o.FullName -Force; & $say ("Old DMorph patch removed: {0} ({1:0} MB)." -f $o.Name, ($o.Length / 1MB)) "good" }
     if (-not $old.Count) { & $say "No old DMorph patches found." "dim" }
   }
+  Sync-HdPatches $game $man $say
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
   return ("DMorph packs: done ({0} pack(s)). Start the game as usual." -f $packs.Count)
 }
@@ -1985,6 +1986,7 @@ function Clear-AllPacks([string]$game, $say) {
   $n = 0; $mb = 0
   foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.mpq") + @(Find-OldDmorphPatches $game)) { $mb += $f.Length / 1MB; Remove-Item -LiteralPath $f.FullName -Force; $n++ }
   Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.part" -ErrorAction SilentlyContinue | Remove-Item -Force
+  Restore-HdPatches $game $say
   Remove-Item -LiteralPath (Join-Path $game $PACKSWITCH) -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath (Join-Path $game $PACKSTATE) -ErrorAction SilentlyContinue
   & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch file is gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
@@ -2014,7 +2016,92 @@ function Write-PackStatus([string]$game, $due) {
   Set-Content -LiteralPath (Join-Path $dir "PackStatus.lua") -Value $text -Encoding ASCII
 }
 
-# -PackCmd (no window): list | old | due | install:<id,id>[:removeold] | remove:<id,id> | purge
+# (3.2.0, 16 Dec 2026, user: "yes HD wins") HD PACK SUPPORT - for players who ALSO use the HD texture patches
+# (patch-A: HD characters, patch-G: HD weapons/items, patch-U: HD armour textures). Without this, DMorph's packs load
+# after those patches and overrule them: the HD look gets mixed with DMorph's or lost. With it:
+#   - those exact HD files (size + SHA-256 from packs.json "hd") are renamed patch-Z-zhd-<letter>.mpq, so they load
+#     AFTER every DMorph pack and win for the normal races and normal armour;
+#   - patch-Z-zzhd.mpq (loads last) holds the tables both ship, merged: DMorph's, plus every row the HD patches change.
+# Nothing happens for anyone without those HD files. Other versions of them are left alone (and said so).
+# The names don't start with patch-Z-octo- on purpose: Purge must never delete someone's HD files (it renames them back).
+function Get-HdState([string]$game, $man) {
+  $hd = $man.hd
+  $r = [pscustomobject]@{ known = $false; found = @(); other = @(); tablesOk = $false }
+  if (-not $hd) { return $r }
+  $r.known = $true
+  $data = Join-Path $game "Data"
+  $need = 0; $have = 0
+  foreach ($f in $hd.files) {
+    if ($f.tables) { $need++ }
+    $orig = Join-Path $data $f.name; $as = Join-Path $data $f.as
+    if (Test-Path -LiteralPath $as) { $r.found += $f.name; if ($f.tables) { $have++ } }
+    elseif (Test-Path -LiteralPath $orig) {
+      if ((Get-Item -LiteralPath $orig).Length -eq [long]$f.size) { $r.found += $f.name; if ($f.tables) { $have++ } } else { $r.other += $f.name }
+    }
+  }
+  $r.tablesOk = ($need -gt 0 -and $have -eq $need)
+  return $r
+}
+function Sync-HdPatches([string]$game, $man, $say) {
+  $hd = $man.hd
+  if (-not $hd) { return }
+  $data = Join-Path $game "Data"
+  $state = Read-PackState $game
+  # Each HD file: moved (already renamed), match (the exact version, own name), other (another version) or none.
+  # The ones that ship game tables (A, G) only move all together WITH the merged tables: one of them moved alone
+  # would replace DMorph's whole tables and break the ported races. Files without tables (U) move on their own.
+  $how = @{}
+  foreach ($f in $hd.files) {
+    $orig = Join-Path $data $f.name; $as = Join-Path $data $f.as
+    $how[$f.name] = $(if (Test-Path -LiteralPath $as) { "moved" }
+      elseif (-not (Test-Path -LiteralPath $orig)) { "none" }
+      elseif ((Get-Item -LiteralPath $orig).Length -eq [long]$f.size -and (Get-Sha $orig) -eq $f.sha256) { "match" }
+      else { "other" })
+    if ($how[$f.name] -eq "other") { & $say ("HD pack support: {0} is a different version than the one DMorph was matched to - left as it is (DMorph's own files win over it)." -f $f.name) "warn" }
+  }
+  $tabFiles = @($hd.files | Where-Object { $_.tables })
+  $ready = $tabFiles.Count -gt 0 -and -not @($tabFiles | Where-Object { $how[$_.name] -ne "moved" -and $how[$_.name] -ne "match" }).Count
+  $t = $hd.tables; $tp = Join-Path $data $t.name
+  if ($ready) {
+    # the merged tables first: if the download fails, nothing has been renamed
+    $st = $state[$t.name]
+    if (-not ($st -and $st.sha256 -eq $t.sha256 -and (Test-Path -LiteralPath $tp) -and (Get-Item -LiteralPath $tp).Length -eq [long]$t.size)) {
+      Get-PackFile ($man.baseUrl + $t.key) $tp ([long]$t.size) $t.sha256 $say "HD pack support"
+      $state[$t.name] = @{ sha256 = $t.sha256; size = $t.size; pack = "hd" }
+      Save-PackState $game $state
+      & $say "HD pack support: in. Your HD patches and DMorph now work together (HD characters, items and armour + every DMorph morph)." "good"
+    }
+  }
+  foreach ($f in $hd.files) {
+    $orig = Join-Path $data $f.name; $as = Join-Path $data $f.as
+    if ($how[$f.name] -eq "match" -and ($ready -or -not $f.tables)) {
+      Move-Item -LiteralPath $orig -Destination $as
+      & $say ("HD pack support: your HD patch {0} ({1}) now loads after the DMorph packs, so the HD look wins (file renamed to {2})." -f $f.name, $f.about, $f.as) "good"
+    } elseif ($how[$f.name] -eq "moved" -and $f.tables -and -not $ready -and -not (Test-Path -LiteralPath $orig)) {
+      Move-Item -LiteralPath $as -Destination $orig
+      & $say ("HD pack support: {0} has its own name back (it can't win without the other HD patch beside it)." -f $f.name) "info"
+    }
+  }
+  if (-not $ready) {
+    if (Test-Path -LiteralPath $tp) {
+      Remove-Item -LiteralPath $tp -Force; $state.Remove($t.name); Save-PackState $game $state
+      & $say "HD pack support: taken out (the HD patches it was made for aren't all there any more)." "info"
+    }
+    $some = @($tabFiles | Where-Object { $how[$_.name] -ne "none" }).Count
+    if ($some) { & $say ("HD pack support: needs {0} together (the exact versions), so the HD characters and items stay under DMorph's." -f (($tabFiles | ForEach-Object { $_.name }) -join " and ")) "warn" }
+  }
+}
+# Purge: HD patches get their own names back, the merged tables go. (Rule: patch-Z-zhd-X.mpq <- patch-X.mpq.)
+function Restore-HdPatches([string]$game, $say) {
+  $data = Join-Path $game "Data"
+  foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-zhd-*.mpq" -ErrorAction SilentlyContinue)) {
+    $orig = Join-Path $data ("patch-" + $f.Name.Substring(12))
+    if (-not (Test-Path -LiteralPath $orig)) { Move-Item -LiteralPath $f.FullName -Destination $orig; & $say ("HD patch {0}: its own name is back." -f (Split-Path $orig -Leaf)) "good" }
+  }
+  Remove-Item -LiteralPath (Join-Path $data "patch-Z-zzhd.mpq") -Force -ErrorAction SilentlyContinue
+}
+
+# -PackCmd (no window): list | old | due | install:<id,id>[:removeold] | remove:<id,id> | purge | hd
 if ($PackCmd) {
   $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
   if (-not $g) { Write-Host "No game folder found (pass -GameDir)."; exit 1 }
@@ -2035,6 +2122,7 @@ if ($PackCmd) {
         }
         elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost) }
         elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
+        elseif ($parts[0] -eq "hd") { if (Test-GameRunning $g) { throw "Close the game first." }; Sync-HdPatches $g $man $sayHost; $h = Get-HdState $g $man; Write-Host ("HD patches found: {0}; other versions: {1}; merged tables: {2}" -f ($h.found -join ","), ($h.other -join ","), (Test-Path -LiteralPath (Join-Path $g "Data\patch-Z-zzhd.mpq"))) }
         else { throw "unknown -PackCmd" }
       }
     }
@@ -2104,6 +2192,7 @@ if ($Notify) {
         $st = Get-Date -Format "yyyyMMdd-HHmmss"
         try { Install-PackAddon $GameDir $man $st $quiet } catch { }
         try { Install-PackHelper $GameDir $man $st $quiet } catch { }   # (3.1.2) a newer helper too
+        try { Sync-HdPatches $GameDir $man $quiet } catch { }           # (3.2.0) HD patches added since: they win, tables merged
       }
       if ($due.Count -and -not $prun) {
         try { [void](Install-Packs $GameDir $man @($due | ForEach-Object { $_.id }) $false $quiet) } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} packs: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
@@ -2517,6 +2606,14 @@ function Show-Packs([bool]$fetch) {
     $ax = @($script:packMan.extras | Where-Object { $_.id -eq "addon" })[0]
     $ast = (Read-PackState $g)["addon"]
     if ($ax -and $ast -and $ast.sha256 -ne $ax.file.sha256) { Say "DMorph list update ready (races and ported models, 2 MB): press Install." "info" }
+    # (3.2.0) say plainly what HD pack support is and whether it applies here
+    $hs = Get-HdState $g $script:packMan
+    if ($hs.known -and $hs.found.Count) {
+      $on = Test-Path -LiteralPath (Join-Path $g "Data\patch-Z-zzhd.mpq")
+      Say ("HD PACK SUPPORT - you use the HD texture patches ({0}). {1}" -f ($hs.found -join ", "), $(if ($on) { "It's ON: the HD look wins for the normal races and armour, and DMorph's morphs still work." } else { "Press Install to turn it on: the HD look then wins for the normal races and armour, and DMorph's morphs still work. Nothing is downloaded but a 2 MB table file." })) "info"
+    } elseif ($hs.known -and $hs.other.Count) {
+      Say ("HD texture patches found ({0}), but not the version DMorph was matched to: DMorph's own files win over them." -f ($hs.other -join ", ")) "warn"
+    }
   }
 }
 $pkView.Add_ItemChecked({
