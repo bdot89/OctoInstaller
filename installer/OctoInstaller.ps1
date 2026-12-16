@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.2.1"
+$VERSION = "3.2.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1240,11 +1240,11 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
 # A folder with a .git folder inside is OctoLauncher's (it updates it with git): never touched.
 $ADDONFILE = "OctoInstaller-addons.json"
 # (user: "Our pfui WDI octo BG / dmorph links should all be there as standard ... tickable") always in the list, with
-# a tick box; Folder = the folder it lands in. (OctoBG: bdot89/OctoBG is private; the public octowow-bg holds OctoBG\)
+# a tick box; Folder = the folder it lands in. (OctoBG: bdot89/OctoBG, public; 3.2.2 moved off the old octowow-bg, stuck at 1.1.0)
 $OURADDONS = @(
   @{ Name = "pfUI Octo"; Folder = "pfUI"; Url = "https://github.com/bdot89/pfUI"; About = "the whole UI, 25 addons in one" },
   @{ Name = "WhoDidIt"; Folder = "WhoDidIt"; Url = "https://github.com/bdot89/WhoDidIt"; About = "death recaps, meters, rankings" },
-  @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/octowow-bg"; About = "battleground score panel and more" },
+  @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/OctoBG"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
   # (2.2.0, user: "make this a standard addon in the list") Hapto's BigWigs for OctoWoW, not one of ours
   @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" }
@@ -1326,6 +1326,11 @@ function Read-AddonList([string]$game) {
       $h.Kind = "github"; $h.Host = "github.com"; $h.Prefix = ""; $h.Owner = "bdot89"; $h.Repo = "BigWigs"
       $h.Page = "https://github.com/bdot89/BigWigs"; $h.Branch = "main"; $h.Latest = ""; $h.Error = ""
       if (-not $h.Sha) { $h.Sha = "octowow" }
+    }
+    # (3.2.2) OctoBG came from the old bdot89/octowow-bg (1.1.0): moved to bdot89/OctoBG (2.4.0), old commit = update ready
+    if ($h.Host -eq "github.com" -and $h.Owner -eq "bdot89" -and $h.Repo -eq "octowow-bg") {
+      $h.Repo = "OctoBG"; $h.Page = "https://github.com/bdot89/OctoBG"; $h.Branch = "main"; $h.Latest = ""; $h.Error = ""
+      if (-not $h.Sha) { $h.Sha = "octowow-bg" }
     }
     [void]$list.Add($h)
   }
