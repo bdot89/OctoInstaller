@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.2.0"
+$VERSION = "3.2.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -325,13 +325,22 @@ function Get-Have($d, [string]$game) {
   if ($d.Helper -and -not (Test-Path (Join-Path $game ("Interface\AddOns\" + $d.Helper))) -and -not (Test-Path $target)) { return "needs " + $d.Helper }
   $addonThere = $true
   if ($d.Addon) { $addonThere = Test-Path (Join-Path $game ("Interface\AddOns\{0}\{0}.toc" -f $d.Addon)) }
+  # (16 Dec 2026, MarcoH) a DLL we keep in a sub-folder (dll\ducielperf.dll) put straight in the game folder by hand,
+  # as DucielPerf's own guide says, and listed so in dlls.txt: it IS installed. Install moves it to its own place.
+  $loose = $null
+  if (-not (Test-Path $target) -and $d.File -match '\\') {
+    $leaf = Split-Path $d.File -Leaf; $lp = Join-Path $game $leaf; $list0 = Join-Path $game "dlls.txt"
+    if ((Test-Path $lp) -and (Test-Path $list0) -and @(Get-Content $list0 | Where-Object { ($_.Trim() -replace '^\.\\', '') -ieq $leaf }).Count -gt 0) { $loose = $lp }
+  }
+  if ($loose) { $target = $loose }
   if (-not (Test-Path $target)) { if ($d.Addon -and $addonThere) { return "addon only" } else { return "not installed" } }
   $fv = (Get-Item $target).VersionInfo.FileVersion
   $bd = Get-BuildDate $target
   # (some builds carry a made-up date in their header, 1993 for WeirdUtils: not shown)
   $s = if ($fv) { "v" + ($fv -replace ',', '.' -replace '\s', '') } elseif ($bd -and $bd.Year -ge 2010) { "built " + $bd.ToString("d MMM yyyy") } else { "installed" }
   $list = Join-Path $game "dlls.txt"
-  if ((Test-Path $list) -and -not (@(Get-Content $list | Where-Object { $_.Trim() -ieq $d.File }).Count -gt 0)) { $s += " (not in dlls.txt)" }
+  if ($loose) { $s += " (in the game folder)" }
+  elseif ((Test-Path $list) -and -not (@(Get-Content $list | Where-Object { $_.Trim() -ieq $d.File }).Count -gt 0)) { $s += " (not in dlls.txt)" }
   if (-not $addonThere) { $s += " (no addon)" }
   return $s
 }
