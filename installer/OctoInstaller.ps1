@@ -1,4 +1,4 @@
-# Octo Installer (9 Nov 2026) - an install / update tool for the client DLLs,
+﻿# Octo Installer (9 Nov 2026) - an install / update tool for the client DLLs,
 # for players without pfUI Octo. User: "a file that opens a UI on your
 # computer. Here you can select in a tick box which DLLs you want. Then press a
 # button to install them the same way ours does. It should be really easy to
@@ -25,7 +25,7 @@ param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.1.3"
+$VERSION = "3.1.4"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -3151,12 +3151,11 @@ $form.Add_Shown({
         $all = Read-AddonList $g
         $n = @(Update-AddonStatus $g $all 20 $null)[-1]
         Show-Addons
-        # (2.9.2, user: "THEY SHOULD FETCH ALL NEW UPDATES AUTOMATICALLY") new addon versions go straight in
+        # (3.1.4, 16 Dec 2026: Lobo's 3.1.2 updated pfUI by itself as the window opened; user: "not with these no
+        # will change it") opening the window only LOOKS: nothing is installed without a click. Automatic updates
+        # stay with the Windows-start run (-Notify) when "Update automatically" is ticked.
         if ($n -gt 0) {
-          $todo = @($script:addons | Where-Object { Test-Ready $_ })
-          if (@(Get-Process -Name "WoW" -ErrorAction SilentlyContinue).Count -gt 0) {
-            Say ("{0} addon update{1} ready - close the game, then press Update all." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "warn"
-          } elseif ($todo.Count) { Say ("{0} addon update{1} found - putting them in now..." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "info"; Update-These $todo }
+          Say ("{0} addon update{1} ready (in gold) - press Update all, or tick the ones you want and press Install / update ticked." -f $n, $(if ($n -ne 1) { "s" } else { "" })) "warn"
         }
       } catch { Show-Addons }
     })
