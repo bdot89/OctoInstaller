@@ -23,9 +23,10 @@
 param([string]$GameDir = "", [switch]$NoWindow, [string]$Snapshot = "", [switch]$SnapshotCheck, [switch]$Notify, [string]$Tab = "", [switch]$PcReport, [string]$PackCmd = "", [string]$PackManifest = "")
 
 $ErrorActionPreference = "Stop"
+$BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.2.2"
+$VERSION = "3.3.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1950,6 +1951,11 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   if ($need -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB to download, {1:0.0} GB free on that drive." -f ($need / 1GB), ($free / 1GB)) }
   & $say ("{0} pack(s), {1:0.00} GB to download." -f $packs.Count, ($need / 1GB)) "info"
   Install-PackHelper $game $man $stamp $say
+  # (3.3.0, Rag: crash at "Retrieving character list" after a fresh pack install) a fresh install is complete on its own:
+  # VanillaFixes (it loads dlls.txt, so the helper) goes in when missing, and old DMorph patches ALWAYS go: old and new
+  # together load the same tables and looks twice.
+  try { [void](Install-VanillaFixes $game $env:TEMP $false $say) } catch { & $say ("VanillaFixes: not done - " + $_.Exception.Message) "bad" }
+  $removeOld = $true
   Install-PackAddon $game $man $stamp $say
   foreach ($p in $packs) {
     $i = 0
@@ -1975,7 +1981,6 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   if ($removeOld) {
     $old = Find-OldDmorphPatches $game
     foreach ($o in $old) { Remove-Item -LiteralPath $o.FullName -Force; & $say ("Old DMorph patch removed: {0} ({1:0} MB)." -f $o.Name, ($o.Length / 1MB)) "good" }
-    if (-not $old.Count) { & $say "No old DMorph patches found." "dim" }
   }
   Sync-HdPatches $game $man $say
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
@@ -2151,6 +2156,53 @@ if ($PcReport) {
   Write-Host "No game folder found (pass -GameDir)."; exit 1
 }
 if ($NoWindow) { return }
+
+# ---- (3.3.0, 16 Dec 2026, user: "WE SHOULDN'T NEED TO KEEP UPDATING OCTO INSTALLER!") the installer updates itself:
+# on every start (window and Windows-start run) it asks GitHub for its newest release; a newer one is downloaded,
+# checked against GitHub's SHA-256, put over these files (the old script kept as OctoInstaller.ps1.old) and started
+# again with the same arguments. Any failure = this version carries on. OCTO_NOSELFUPDATE=1 turns it off (tests).
+function Update-Self {
+  if ($Snapshot -or $env:OCTO_NOSELFUPDATE -eq "1") { return $false }
+  $log = Join-Path $env:TEMP "OctoInstaller-selfupdate.log"
+  try {
+    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/bdot89/OctoInstaller/releases/latest" -Headers $headers -TimeoutSec 15
+    $tag = ([string]$rel.tag_name).TrimStart("v")
+    if (-not $tag -or ([version]$tag) -le ([version]$VERSION)) { return $false }
+    $asset = @($rel.assets | Where-Object { $_.name -like "OctoInstaller-*.zip" })[0]
+    if (-not $asset) { return $false }
+    $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+    $zip = Join-Path $env:TEMP ("OctoInstaller-self." + $stamp + ".zip")
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -Headers $headers -UseBasicParsing -TimeoutSec 120
+    $want = ([string]$asset.digest) -replace "^sha256:", ""
+    if ($want -and (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $want.ToUpper()) { throw "download does not match GitHub's SHA-256" }
+    $tmp = Join-Path $env:TEMP ("OctoInstaller-self." + $stamp)
+    Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+    $src = Join-Path $tmp "Octo Installer"
+    if (-not (Test-Path -LiteralPath (Join-Path $src "installer\OctoInstaller.ps1"))) { throw "the release zip has no installer\OctoInstaller.ps1" }
+    $root = Split-Path -Parent $PSScriptRoot
+    Copy-Item -LiteralPath $PSCommandPath ($PSCommandPath + ".old") -Force
+    foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File) {
+      $dst = Join-Path $root $f.FullName.Substring($src.Length + 1)
+      $dir = Split-Path -Parent $dst
+      if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+      Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+    }
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Add-Content -LiteralPath $log ("{0} updated {1} -> {2}" -f (Get-Date), $VERSION, $tag)
+    $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", ('"{0}"' -f $PSCommandPath))
+    foreach ($k in $BOUND.Keys) {
+      $v = $BOUND[$k]
+      if ($v -is [System.Management.Automation.SwitchParameter]) { if ($v) { $a += "-$k" } } else { $a += "-$k"; $a += ('"{0}"' -f $v) }
+    }
+    Start-Process powershell -ArgumentList $a
+    return $true
+  } catch {
+    try { Add-Content -LiteralPath $log ("{0} self-update skipped: {1}" -f (Get-Date), $_.Exception.Message) } catch { }
+    return $false
+  }
+}
+if (Update-Self) { exit 0 }
 
 # ------------------------------------------------------------------ the window
 Add-Type -AssemblyName System.Windows.Forms
@@ -2539,7 +2591,7 @@ $pkView.ShowItemToolTips = $true
 $pagePk.Controls.Add($pkView)
 $pkSum = Label "" 22 0 ($W - 330) 22 $dim
 $pkOld = New-Object Windows.Forms.CheckBox
-$pkOld.Text = "Also delete my old DMorph patches (from before the packs)"
+$pkOld.Text = "Old DMorph patches (from before the packs) are always taken out"; $pkOld.Checked = $true; $pkOld.Enabled = $false
 $pkOld.Location = New-Object Drawing.Point(22, 0)
 $pkOld.Size = New-Object Drawing.Size(($W - 330), 24)
 $pkOld.ForeColor = $fg
