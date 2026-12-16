@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.3.0"
+$VERSION = "3.3.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1726,6 +1726,18 @@ function Remove-OwnDll([string]$game, $rec, [bool]$unlist, $say) {
 $PACKSURL = "https://pub-d6355cde372543b28b7731b86b8bca26.r2.dev/packs.json"
 $PACKSTATE = "DMorph-packs.json"        # in the game folder: which packs are in and each file's SHA-256
 $PACKSWITCH = "DmorphHelper_Archives.txt"
+# (3.3.1, 16 Dec 2026, Rag: #132 at 00477D15 at "Retrieving character list" on a fresh pack install) the packs carry
+# 512x512 (HD) skins for the ported races; DmorphHelper switches the game's skin painter to 512 only when
+# DmorphHelper_HD.txt is next to WoW.exe. Without it the painter writes 512-wide pieces into a 256 picture = crash.
+# DmorphOcto's own tools\install_helper.ps1 always wrote it; the installer never did. Written on every pack install
+# and whenever the window opens with packs in Data.
+$PACKHD = "DmorphHelper_HD.txt"
+function Set-PackHD([string]$game, $say) {
+  $p = Join-Path $game $PACKHD
+  if (Test-Path -LiteralPath $p) { return }
+  [IO.File]::WriteAllText($p, "DMorph HD skin: delete this file to go back to the normal 256x256 skin.")
+  if ($say) { & $say "DmorphHelper: HD skin turned on (the packs' race skins need it)." "good" }
+}
 $PACKMARKER = "DmorphPort.txt"
 try {
   Add-Type -Language CSharp -TypeDefinition @'
@@ -1916,6 +1928,7 @@ function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
     & $say "DmorphHelper: added to dlls.txt." "good"
   }
   Set-Content -LiteralPath (Join-Path $game $PACKSWITCH) -Value "DMorph packs: lets the game load Data\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." -Encoding ASCII
+  Set-PackHD $game $say
 }
 function Install-PackAddon([string]$game, $man, [string]$stamp, $say) {
   $x = @($man.extras | Where-Object { $_.id -eq "addon" })[0]
@@ -2220,6 +2233,7 @@ $script:psexe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\power
 
 # ---- -Notify (the Startup shortcut, 2.0.0): look once, and a pop-up only when an addon update is ready
 if ($Notify) {
+  try { if ($GameDir -and @(Get-ChildItem -LiteralPath (Join-Path $GameDir "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Set-PackHD $GameDir $null } } catch { }   # (3.3.1)
   Start-Sleep -Seconds 45   # (the internet is often not up yet right after Windows starts)
   if (-not (Test-GameDir $GameDir)) { exit 0 }
   try { [void](Write-PcReport $GameDir) } catch { }
@@ -3290,6 +3304,8 @@ $shortcut.Add_LinkClicked({
 
 # ---- start
 $dirBox.Text = $(if ($GameDir) { $GameDir } else { Find-GameDir })
+# (3.3.1) packs in Data without the HD skin switch crash at the character list: switched on here, no click needed
+try { $hg = $dirBox.Text.Trim(); if ($hg -and (Test-Path -LiteralPath (Join-Path $hg "Data")) -and @(Get-ChildItem -LiteralPath (Join-Path $hg "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Set-PackHD $hg $null } } catch { }
 Refresh-State
 # which tab first: -Tab; else the DLLs when one our addons need is missing; else the Addons
 $first = $Tab
