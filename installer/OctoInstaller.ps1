@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.3.1"
+$VERSION = "3.3.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -2934,6 +2934,14 @@ function Refresh-State {
     }
     # (2.3.0) the PC report for pfUI Octo, once per folder each time the window is open
     if ($script:pcFor -ne $g) { $script:pcFor = $g; try { [void](Write-PcReport $g) } catch { } }
+    # (3.3.2, MarcoH: two game folders) a new folder is remembered at once, and the packs tab reads ITS status
+    # (before, both waited for an install or update, so the window kept showing the old folder's packs)
+    if ($script:stateFor -ne $g) {
+      $first = -not $script:stateFor
+      $script:stateFor = $g
+      try { Set-Content -Path $memo -Value $g } catch { }
+      if (-not $first -and $script:packMan) { $pkView.Items.Clear(); Show-Packs $false }
+    }
     try { if (-not $script:iconSet) { $form.Icon = [Drawing.Icon]::ExtractAssociatedIcon((Join-Path $g "WoW.exe")); $script:iconSet = $true } } catch { }
   } elseif ($g) {
     $dirState.Text = "No WoW.exe in this folder. Press Browse and pick the folder WoW.exe is in."
