@@ -74,7 +74,7 @@ unz() { # zip dir -> everything in it, into dir
   local rc=0 p r
   mkdir -p "$2"
   case "$UNZ" in
-    unzip) unzip -q -o "$1" -d "$2"; rc=$?; [ $rc = 1 ] && rc=0 ;;   # (1 = only a warning)
+    unzip) unzip -q -o "$1" -d "$2"; [ $? -le 1 ] ;;   # (1 = only a warning)
     bsdtar) bsdtar -xf "$1" -C "$2" ;;
     python3) python3 -I -m zipfile -e "$1" "$2" ;;
     7z|7zz) "$UNZ" x -y "-o$2" "$1" >/dev/null ;;
