@@ -2,7 +2,7 @@
 # Octo Installer for Linux and Mac (1.4.0, 20 Nov 2026) - the same install / update
 # tool as "Install or update DLLs.bat", for OctoWoW run under Wine, Proton or
 # Lutris, or on a Mac under CrossOver, Whisky or Wine (1.7.0, 10 Dec 2026, Deathanu
-# on Discord: "is there a way to update in mac?"). Needs only bash, curl and unzip. Iso on the OctoWoW Discord: "I can't
+# on Discord: "is there a way to update in mac?"). Needs only bash and curl. Iso on the OctoWoW Discord: "I can't
 # run it on linux. And we have a lot of ppl on octo that runs linux".
 #
 # It does what installer/OctoInstaller.ps1 does: (1.8.0) the newest release from
@@ -22,6 +22,10 @@
 #   bash install-linux.sh --yes               no tick list: installs what is ticked to start with
 #   bash install-linux.sh --only "SuperWoW,LockPort"   just those (names as in the list)
 #   bash install-linux.sh --no-shortcut       no Play OctoWoW launcher
+#   bash install-linux.sh --packs             only the DMorph models (races, heroes, armour ...): shows their tick boxes
+#   bash install-linux.sh --packs=standard    without asking: standard, all, core, installed (= update what you have)
+#                                             or names like race-worgen,weapons,armour-4,mounts
+#   bash install-linux.sh --remove-packs      takes every DMorph model out again
 #
 # If you change a DLL entry or an install rule here, change the Windows
 # installer too (and the other way round).
@@ -29,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="1.8.0"
+VERSION="2.0.0"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -62,7 +66,29 @@ CR=$'\r'
 # (a Mac has shasum, not always sha256sum)
 SHATOOL=sha256sum
 command -v sha256sum >/dev/null 2>&1 || { command -v shasum >/dev/null 2>&1 && SHATOOL="shasum -a 256"; }
-for t in curl unzip "${SHATOOL%% *}"; do
+# (2.0.0: a plain Ubuntu has no unzip; one of these it has)
+UNZ=""
+for t in unzip bsdtar python3 7z 7zz busybox; do command -v "$t" >/dev/null 2>&1 && { UNZ=$t; break; }; done
+[ -n "$UNZ" ] || die "this needs 'unzip'. Install it (for example: sudo apt install unzip, sudo dnf install unzip or sudo pacman -S unzip) and run this again."
+unz() { # zip dir -> everything in it, into dir
+  local rc=0 p r
+  mkdir -p "$2"
+  case "$UNZ" in
+    unzip) unzip -q -o "$1" -d "$2"; rc=$?; [ $rc = 1 ] && rc=0 ;;   # (1 = only a warning)
+    bsdtar) bsdtar -xf "$1" -C "$2" ;;
+    python3) python3 -I -m zipfile -e "$1" "$2" ;;
+    7z|7zz) "$UNZ" x -y "-o$2" "$1" >/dev/null ;;
+    busybox) busybox unzip -q -o "$1" -d "$2" ;;
+  esac || rc=1
+  # a zip made on Windows can name its files "Folder\file": on Linux that is one odd file name, so put them in folders
+  while IFS= read -r p; do
+    r=$(printf '%s' "${p#"$2"/}" | tr '\\' '/')
+    case "/$r/" in */../*) rm -f "$p"; continue ;; esac
+    case "$r" in */) rm -rf "$p"; mkdir -p "$2/$r" ;; *) mkdir -p "$(dirname "$2/$r")" && mv -f "$p" "$2/$r" ;; esac
+  done < <(find "$2" -depth -name '*\\*' -print 2>/dev/null)
+  return $rc
+}
+for t in curl awk od "${SHATOOL%% *}"; do
   command -v "$t" >/dev/null 2>&1 || die "this needs '$t'. Install it (for example: sudo apt install $t, sudo dnf install $t or sudo pacman -S $t; sha256sum is in coreutils) and run this again."
 done
 
@@ -207,7 +233,7 @@ get_zip() { # url dir [sha256 of the zip] -> unpacked into dir; 2 = refused (the
   if [ -n "${3:-}" ] && ! pinned "$2.zip" "$3"; then
     echo "REFUSED - not the expected file (SHA-256 $(sha_of "$2.zip"), expected $3). Left as it is." >"$ERRF"; return 2
   fi
-  unzip -q -o "$2.zip" -d "$2" 2>"$ERRF" || { echo "the download isn't a zip that can be opened" >"$ERRF"; return 1; }
+  unz "$2.zip" "$2" 2>"$ERRF" || { echo "the download isn't a zip that can be opened" >"$ERRF"; return 1; }
 }
 json_str() { # key -> every "key": "value" in $JSON, one a line
   printf '%s' "$JSON" | grep -o "\"$1\": *\"[^\"]*\"" | sed 's/^[^:]*: *"//; s/"$//'
@@ -232,8 +258,335 @@ addon_file() { # relative path
 
 is_game() { [ -n "$1" ] && [ -d "$1" ] && [ -f "$(ci_child "$1" WoW.exe)" ]; }
 
+# ------------------------------------------------------------------ tick boxes (2.0.0, 20 Dec 2026)
+# One list with real tick boxes for everything the script asks: arrows move, Space ticks, Enter goes on. It needs a
+# terminal; on one that can't do it (TERM=dumb, no stty) the same list is printed and numbers tick instead.
+# Fill the rows with menu_row, then call menu; it leaves the key that ended it in M_KEY (enter, q or one of M_LETTERS).
+M_N=0; M_KEY=""; M_TITLE=""; M_HELP=""; M_LETTERS=""; M_SUMFN=""; M_SUM=""; M_ACT="Install"; TTY_SAVED=""
+menu_clear() { M_N=0; M_TEXT=(); M_TICK=(); M_HEAD=(); M_LOCK=(); M_INFO=(); M_SUMFN=""; M_SUM=""; M_LETTERS=""; M_HELP=""; M_ACT="Install"; }
+menu_row() { # text tick head(1 = a bold row that ticks its whole group) lock(1 = always on) info
+  M_TEXT[M_N]=$1; M_TICK[M_N]=$2; M_HEAD[M_N]=$3; M_LOCK[M_N]=$4; M_INFO[M_N]=$5; M_N=$((M_N + 1))
+}
+tty_back() { # the terminal as it was
+  [ -n "$TTY_SAVED" ] || return 0
+  stty "$TTY_SAVED" </dev/tty 2>/dev/null; printf '\033[?25h\033[?1049l' >/dev/tty 2>/dev/null; TTY_SAVED=""
+}
+TMP=""
+cleanup() { tty_back; [ -n "$TMP" ] && rm -rf "$TMP"; return 0; }
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+menu_heads() { # a group's bold row is ticked when all of its rows are
+  local i h=-1 all=1
+  for ((i = 0; i < M_N; i++)); do
+    if [ "${M_HEAD[i]}" = 1 ]; then [ $h -ge 0 ] && M_TICK[h]=$all; h=$i; all=1
+    elif [ "${M_TICK[i]}" != 1 ]; then all=0; fi
+  done
+  [ $h -ge 0 ] && M_TICK[h]=$all
+  return 0
+}
+menu_toggle() { # row
+  local i=$1 v=1 j
+  [ "${M_TICK[i]}" = 1 ] && v=0
+  if [ "${M_HEAD[i]}" = 1 ]; then
+    for ((j = i + 1; j < M_N; j++)); do [ "${M_HEAD[j]}" = 1 ] && break; [ "${M_LOCK[j]}" = 1 ] || M_TICK[j]=$v; done
+  elif [ "${M_LOCK[i]}" != 1 ]; then M_TICK[i]=$v; fi
+  menu_heads
+}
+menu() {
+  menu_heads
+  if [ "${TERM:-dumb}" = dumb ] || ! command -v stty >/dev/null 2>&1 || ! { exec 4<>/dev/tty; } 2>/dev/null; then menu_plain; return; fi
+  TTY_SAVED=$(stty -g <&4 2>/dev/null) || TTY_SAVED=""
+  if [ -z "$TTY_SAVED" ]; then exec 4>&-; menu_plain; return; fi
+  printf '\033[?1049h\033[?25l' >&4
+  stty -echo <&4 2>/dev/null
+  local cur=0 top=0 rows cols room size i line key rest out mark col w word info
+  M_KEY=""
+  while [ -z "$M_KEY" ]; do
+    size=$(stty size <&4 2>/dev/null); rows=${size% *}; cols=${size#* }
+    [[ "$rows" =~ ^[0-9]+$ ]] && [ "$rows" -ge 10 ] || rows=24
+    [[ "$cols" =~ ^[0-9]+$ ]] && [ "$cols" -ge 20 ] || cols=80
+    room=$((rows - 9))
+    [ $cur -lt $top ] && top=$cur
+    [ $cur -ge $((top + room)) ] && top=$((cur - room + 1))
+    [ $top = 1 ] && [ $cur -lt $room ] && top=0
+    [ -n "$M_SUMFN" ] && $M_SUMFN
+    w=$((cols - 1))
+    out=$'\033[H'"$C_BOLD$C_INFO${M_TITLE:0:w}$C_OFF"$'\033[K\n'
+    line="ARROW KEYS move    SPACE ticks / unticks    ENTER = $M_ACT    Q = quit"
+    out+="$C_GOOD${line:0:w}$C_OFF"$'\033[K\n'"$C_DIM${M_HELP:0:w}$C_OFF"$'\033[K\n'
+    line=""; [ $top -gt 0 ] && line="     ^ more above"
+    out+="$C_DIM$line$C_OFF"$'\033[K\n'
+    for ((i = top; i < top + room && i < M_N; i++)); do
+      mark="[ ]"; [ "${M_TICK[i]}" = 1 ] && mark="[x]"
+      line="     $mark ${M_TEXT[i]}"; [ "${M_HEAD[i]}" = 1 ] && line="   $mark ${M_TEXT[i]}"
+      [ $i = $cur ] && line=" > ${line:3}"
+      col=""; [ "${M_TICK[i]}" = 1 ] && col=$C_GOOD
+      [ "${M_HEAD[i]}" = 1 ] && col="$C_BOLD$C_INFO"
+      [ $i = $cur ] && col="$col"$'\033[7m'
+      out+="$col${line:0:w}"$'\033[0m\033[K\n'
+    done
+    line=""; [ $((top + room)) -lt $M_N ] && line="     v more below"
+    out+="$C_DIM$line$C_OFF"$'\033[K\n'
+    # the row's own words, on two lines at most
+    info=${M_INFO[cur]}; line=${info:0:w}; rest=${info:w}
+    if [ -n "$rest" ]; then word=${line##* }; [ ${#word} -lt 30 ] && { line=${line% *}; rest="$word$rest"; }; fi
+    out+="$C_WARN$line"$'\033[K\n'"${rest:0:w}$C_OFF"$'\033[K\n'"$C_BOLD${M_SUM:0:w}$C_OFF"$'\033[K\033[J'
+    printf '%s' "$out" >&4
+    key=""; IFS= read -r -s -n 1 key <&4 || { M_KEY=q; break; }
+    case "$key" in
+      "") M_KEY=enter ;;
+      " ") menu_toggle $cur ;;
+      $'\033')
+        rest=""; IFS= read -r -s -n 2 -t 1 rest <&4
+        case "$rest" in
+          "[A"|OA) [ $cur -gt 0 ] && cur=$((cur - 1)) ;;
+          "[B"|OB) [ $cur -lt $((M_N - 1)) ] && cur=$((cur + 1)) ;;
+          "[H"|OH) cur=0 ;;
+          "[F"|OF) cur=$((M_N - 1)) ;;
+          "[5") IFS= read -r -s -n 1 -t 1 rest <&4; cur=$((cur - room)); [ $cur -lt 0 ] && cur=0 ;;
+          "[6") IFS= read -r -s -n 1 -t 1 rest <&4; cur=$((cur + room)); [ $cur -ge $M_N ] && cur=$((M_N - 1)) ;;
+          "[1"|"[2"|"[3"|"[4") IFS= read -r -s -n 1 -t 1 rest <&4 ;;
+        esac ;;
+      q|Q) M_KEY=q ;;
+      *) key=$(lower "$key"); [ -n "$key" ] && [[ "$M_LETTERS" == *"$key"* ]] && M_KEY=$key ;;
+    esac
+  done
+  tty_back; exec 4>&-
+}
+menu_plain() { # the same list with numbers
+  local i mark w k
+  while :; do
+    echo; say info "$C_BOLD$M_TITLE"
+    for ((i = 0; i < M_N; i++)); do
+      mark="[ ]"; [ "${M_TICK[i]}" = 1 ] && mark="[x]"
+      printf ' %2d %s %s\n' $((i + 1)) "$mark" "${M_TEXT[i]}"
+    done
+    [ -n "$M_SUMFN" ] && { $M_SUMFN; say good "$M_SUM"; }
+    say dim "Type numbers to tick / untick (like: 7 9). Enter = $M_ACT, q = quit. $M_HELP"
+    ask "> " || die "no answer from the keyboard - nothing was changed. (Run it in a terminal, or add --yes.)"
+    k=$(lower "$REPLY")
+    case "$k" in
+      "") M_KEY=enter; return ;;
+      q) M_KEY=q; return ;;
+      [a-z]) [[ "$M_LETTERS" == *"$k"* ]] && { M_KEY=$k; return; }; say warn "'$k' isn't one of the keys." ;;
+      *) for w in $k; do
+           if [[ "$w" =~ ^[0-9]{1,4}$ ]] && [ "$((10#$w))" -ge 1 ] && [ "$((10#$w))" -le $M_N ]; then menu_toggle $((10#$w - 1))
+           else say warn "'$w' isn't a number from the list."; fi
+         done ;;
+    esac
+  done
+}
+yesno() { ask "$1 (y/N) " || return 1; case "$(lower "$REPLY")" in y|yes) return 0 ;; esac; return 1; }
+
+# ------------------------------------------------------------------ DMorph models (2.0.0, 20 Dec 2026, Anasterian on
+# Discord: "would there be an update so it's possible to download models without using .bat (I'm on linux)")
+# The same as the Windows installer's DMorph packs tab: packs.json lists each archive's size and SHA-256; they go in as
+# Data/patch-Z-octo-<pack>.mpq, which the game loads only with DmorphHelper's archive switch. What is in is kept in
+# DMorph-packs.json, in the same form as on Windows. Change one, change the other.
+PACKSURL="https://pub-d6355cde372543b28b7731b86b8bca26.r2.dev/packs.json"
+PACKSTATE="DMorph-packs.json"
+PACKSWITCH="DmorphHelper_Archives.txt"
+PACKHD="DmorphHelper_HD.txt"
+# (DmorphHelper does nothing without it; normally OctoLauncher puts it in)
+VH_URL="https://github.com/isfir/VanillaHelpers/releases/download/v1.1.2/VanillaHelpers.dll"
+VH_SHA=1e74ddf6484c23482550d5f9e5f9d291085c4ac538d3b3ed9d87155521841196
+json_flat() { # JSON on stdin -> one "a/b/0/c<TAB>value" a line
+  LC_ALL=C awk '
+    function out(v,   i, p) { p = k[1]; for (i = 2; i <= d; i++) p = p "/" k[i]; print p "\t" v }
+    { s = $0; if (NR == 1) sub(/^\357\273\277/, "", s)
+      while (s != "") {
+        c = substr(s, 1, 1)
+        if (c == "\"") {
+          if (!match(s, /^"([^"\\]|\\.)*"/)) exit 1
+          v = substr(s, 2, RLENGTH - 2); s = substr(s, RLENGTH + 1)
+          if (v ~ /\\/) { gsub(/\\u0027/, "\047", v); gsub(/\\u0026/, "\\&", v); gsub(/\\[nrt]/, " ", v); gsub(/\\"/, "\"", v); gsub(/\\\//, "/", v) }
+          if (t[d] == "o" && want) { k[d] = v; want = 0 } else out(v)
+          continue
+        }
+        if (match(s, /^[-+0-9.eE]+/) || match(s, /^(true|false|null)/)) { out(substr(s, 1, RLENGTH)); s = substr(s, RLENGTH + 1); continue }
+        if (c == "{") { d++; t[d] = "o"; k[d] = ""; want = 1 }
+        else if (c == "[") { d++; t[d] = "a"; k[d] = 0 }
+        else if (c == "}" || c == "]") d--
+        else if (c == ",") { if (t[d] == "a") k[d]++; else want = 1 }
+        s = substr(s, 2)
+      } }'
+}
+PN=0; FN=0; XN=0; SN=0; BASEURL=""; PACKPURGE=0
+packs_load() { # packs.json -> P_* (packs), F_* (their files), X_* (helper, addon); 1 = could not
+  local json k v r p f last="" format=""
+  json=$(curl -fsSL --retry 2 --connect-timeout 20 --max-time 60 -A "$UA" "$PACKSURL" 2>/dev/null) || return 1
+  PN=0; FN=0; XN=0
+  while IFS=$'\t' read -r k v; do
+    case "$k" in
+      format) format=$v ;;
+      baseUrl) BASEURL=$v ;;
+      extras/*)
+        r=${k#extras/}; p=${r%%/*}; r=${r#*/}; [ "$p" -ge $XN ] && XN=$((p + 1))
+        case "$r" in id) X_ID[p]=$v ;; file/size) X_SIZE[p]=$v ;; file/sha256) X_SHA[p]=$(lower "$v") ;; file/key) X_KEY[p]=$v ;; esac ;;
+      packs/*)
+        r=${k#packs/}; p=${r%%/*}; r=${r#*/}
+        [ "$p" -ge $PN ] && { PN=$((p + 1)); P_NEEDS[p]=""; P_STD[p]=0; P_TICK[p]=0; P_HAVE[p]=""; P_DESC[p]=""; }
+        case "$r" in
+          id) P_ID[p]=$v ;; name) P_NAME[p]=$v ;; group) P_GROUP[p]=$v ;; description) P_DESC[p]=$v ;; size) P_SIZE[p]=$v ;;
+          standard) [ "$v" = true ] && P_STD[p]=1 ;;
+          needs/*) P_NEEDS[p]="${P_NEEDS[p]} $v" ;;
+          files/*)
+            r=${r#files/}; f=${r%%/*}; r=${r#*/}
+            [ "$p/$f" = "$last" ] || { last="$p/$f"; F_PACK[FN]=$p; FN=$((FN + 1)); }
+            case "$r" in name) F_NAME[FN - 1]=$v ;; size) F_SIZE[FN - 1]=$v ;; sha256) F_SHA[FN - 1]=$(lower "$v") ;; key) F_KEY[FN - 1]=$v ;; esac ;;
+        esac ;;
+    esac
+  done < <(printf '%s\n' "$json" | tr -d '\r' | json_flat)
+  [ "$format" = 1 ] || { [ -n "$format" ] && say warn "The pack list is a newer kind - get the newest Octo Installer."; return 1; }
+  [ $PN -gt 0 ] && [ $FN -gt 0 ] && [ -n "$BASEURL" ] || return 1
+  # (nothing from the list may name a file outside Data, and every file needs its size and hash)
+  for ((f = 0; f < FN; f++)); do
+    [[ "${F_NAME[f]:-}" =~ ^patch-Z-octo-[A-Za-z0-9-]+\.mpq$ ]] && [[ "${F_SIZE[f]:-}" =~ ^[0-9]+$ ]] && [[ "${F_SHA[f]:-}" =~ ^[0-9a-f]{64}$ ]] && [ -n "${F_KEY[f]:-}" ] || return 1
+  done
+  return 0
+}
+state_load() {
+  local p k v n last=""; SN=0
+  p=$(ci_child "$GAME" "$PACKSTATE"); [ -f "$p" ] || return 0
+  while IFS=$'\t' read -r k v; do
+    n=${k%/*}; [ "$n" = "$last" ] || { last=$n; S_NAME[SN]=$n; S_SHA[SN]=""; S_SIZE[SN]=0; S_PACK[SN]=""; SN=$((SN + 1)); }
+    case "${k##*/}" in sha256) S_SHA[SN - 1]=$(lower "$v") ;; size) S_SIZE[SN - 1]=$v ;; pack) S_PACK[SN - 1]=$v ;; esac
+  done < <(tr -d '\r' <"$p" | json_flat)
+}
+state_sha() { # name -> STSHA
+  local i; STSHA=""; for ((i = 0; i < SN; i++)); do [ "${S_NAME[i]}" = "$1" ] && { STSHA=${S_SHA[i]}; return; }; done; }
+state_save() {
+  local i p sep=""
+  p=$(ci_child "$GAME" "$PACKSTATE")
+  { printf '{\n'
+    for ((i = 0; i < SN; i++)); do
+      [ -n "${S_NAME[i]}" ] || continue
+      printf '%s    "%s": { "sha256": "%s", "size": %s' "$sep" "${S_NAME[i]}" "$(printf '%s' "${S_SHA[i]}" | tr '[:lower:]' '[:upper:]')" "${S_SIZE[i]}"
+      [ -n "${S_PACK[i]}" ] && printf ', "pack": "%s"' "${S_PACK[i]}"
+      printf ' }'; sep=$',\n'
+    done
+    printf '\n}\n'; } >"$p.new" && mv -f "$p.new" "$p"
+}
+state_set() { # name sha size pack
+  local i; for ((i = 0; i < SN; i++)); do [ "${S_NAME[i]}" = "$1" ] && break; done
+  [ $i = $SN ] && SN=$((SN + 1))
+  S_NAME[i]=$1; S_SHA[i]=$2; S_SIZE[i]=$3; S_PACK[i]=$4; state_save
+}
+state_del() { local i; for ((i = 0; i < SN; i++)); do [ "${S_NAME[i]}" = "$1" ] && S_NAME[i]=""; done; state_save; }
+fsize() { wc -c <"$1" 2>/dev/null | tr -d ' '; }
+human() { # bytes -> HUMAN
+  local t
+  if [ "$1" -ge 1073741824 ]; then t=$(($1 * 10 / 1073741824)); HUMAN="$((t / 10)).$((t % 10)) GB"; else HUMAN="$((($1 + 524288) / 1048576)) MB"; fi
+}
+packs_have() { # P_HAVE: in, update, part or "" ; F_OK: 1 = this file is there and the newest
+  local f p q; DATA=$(ci_child "$GAME" Data)
+  for ((p = 0; p < PN; p++)); do P_N[p]=0; P_THERE[p]=0; P_SAME[p]=0; done
+  for ((f = 0; f < FN; f++)); do
+    p=${F_PACK[f]}; P_N[p]=$((P_N[p] + 1)); F_OK[f]=0
+    q=$(ci_child "$DATA" "${F_NAME[f]}"); [ -f "$q" ] || continue
+    P_THERE[p]=$((P_THERE[p] + 1)); state_sha "${F_NAME[f]}"
+    [ "$STSHA" = "${F_SHA[f]}" ] && [ "$(fsize "$q")" = "${F_SIZE[f]}" ] && { F_OK[f]=1; P_SAME[p]=$((P_SAME[p] + 1)); }
+  done
+  for ((p = 0; p < PN; p++)); do
+    if [ ${P_THERE[p]} = 0 ]; then P_HAVE[p]=""
+    elif [ ${P_SAME[p]} = ${P_N[p]} ]; then P_HAVE[p]=in
+    elif [ ${P_THERE[p]} = ${P_N[p]} ]; then P_HAVE[p]=update
+    else P_HAVE[p]=part; fi
+  done
+}
+packs_resolve() { # P_TICK -> P_WANT: the ticked packs and what they need (core and shared always)
+  local p q n again=1
+  for ((p = 0; p < PN; p++)); do P_WANT[p]=${P_TICK[p]}; case "${P_ID[p]}" in core|shared) P_WANT[p]=1 ;; esac; done
+  while [ $again = 1 ]; do
+    again=0
+    for ((p = 0; p < PN; p++)); do
+      [ "${P_WANT[p]}" = 1 ] || continue
+      for n in ${P_NEEDS[p]}; do
+        for ((q = 0; q < PN; q++)); do [ "${P_ID[q]}" = "$n" ] && [ "${P_WANT[q]}" != 1 ] && { P_WANT[q]=1; again=1; }; done
+      done
+    done
+  done
+}
+packs_sum() { # for the menu: the size of what is ticked
+  local i p f tot=0 need=0 n=0 a
+  for ((i = 0; i < M_N; i++)); do [ "${M_HEAD[i]}" = 1 ] || P_TICK[${M_PACK[i]}]=${M_TICK[i]}; done
+  packs_resolve
+  for ((p = 0; p < PN; p++)); do [ "${P_WANT[p]}" = 1 ] && { n=$((n + 1)); tot=$((tot + P_SIZE[p])); }; done
+  for ((f = 0; f < FN; f++)); do [ "${P_WANT[${F_PACK[f]}]}" = 1 ] && [ "${F_OK[f]}" = 0 ] && need=$((need + F_SIZE[f])); done
+  human $tot; a=$HUMAN; human $need
+  M_SUM="Ticked: $n packs, $a with what they need. To download now: $HUMAN"
+}
+packs_preset() { # std | all | core | have : what is ticked
+  local p
+  for ((p = 0; p < PN; p++)); do
+    case "$1" in
+      std) P_TICK[p]=${P_STD[p]} ;;
+      all) P_TICK[p]=1 ;;
+      core) P_TICK[p]=0 ;;
+      have) P_TICK[p]=0; [ -n "${P_HAVE[p]}" ] && P_TICK[p]=1 ;;
+    esac
+    case "${P_ID[p]}" in core|shared) P_TICK[p]=1 ;; esac
+  done
+}
+packs_menu() { # 0 = go on with P_TICK, 1 = quit
+  local p grp s lock n count any=0
+  for ((p = 0; p < PN; p++)); do [ -n "${P_HAVE[p]}" ] && any=1; done
+  # (packs already in: those are ticked, so Enter only updates; the first time: Standard)
+  if [ $any = 1 ]; then packs_preset have; else packs_preset std; fi
+  while :; do
+    menu_clear; M_PACK=(); grp=""
+    M_TITLE="DMorph models - tick what you want"
+    M_HELP="S = standard   E = everything   M = smallest (core)   R = remove all models"
+    M_LETTERS="semr"; M_SUMFN=packs_sum; M_ACT="install"; [ $CHECK = 1 ] && M_ACT="check"
+    for ((p = 0; p < PN; p++)); do
+      if [ "${P_GROUP[p]}" != "$grp" ]; then
+        grp=${P_GROUP[p]}; count=0; s=0
+        for ((n = 0; n < PN; n++)); do [ "${P_GROUP[n]}" = "$grp" ] && { count=$((count + 1)); s=$((s + P_SIZE[n])); }; done
+        human $s
+        M_PACK[M_N]=-1; menu_row "$(printf '%-27s %8s' "$grp ($count)" "$HUMAN")" 0 1 0 "Space ticks or unticks this whole group."
+      fi
+      case "${P_HAVE[p]}" in in) s="installed" ;; update) s="UPDATE READY" ;; part) s="partly installed" ;; *) s="" ;; esac
+      lock=0; case "${P_ID[p]}" in core|shared) lock=1 ;; esac
+      human "${P_SIZE[p]}"; M_PACK[M_N]=$p
+      menu_row "$(printf '%-25s %8s   %s' "${P_NAME[p]}" "$HUMAN" "$s")" "${P_TICK[p]}" 0 $lock "${P_DESC[p]}"
+    done
+    menu
+    packs_sum   # (P_TICK as it stands on screen)
+    case "$M_KEY" in
+      enter) return 0 ;;
+      q) return 1 ;;
+      s) packs_preset std ;;
+      e) packs_preset all ;;
+      m) packs_preset core ;;
+      r) PACKPURGE=1; return 0 ;;
+    esac
+  done
+}
+packs_list() { # a comma list from --packs -> P_TICK
+  local w p s found want
+  case "$(lower "$1")" in
+    standard) packs_preset std; return ;;
+    all|everything) packs_preset all; return ;;
+    core) packs_preset core; return ;;
+    installed) packs_preset have; return ;;
+  esac
+  packs_preset core
+  IFS=',' read -r -a want <<<"$1"
+  for w in "${want[@]}"; do
+    w=$(lower "$(printf '%s' "$w" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"); found=0
+    for ((p = 0; p < PN; p++)); do
+      if [ "$w" = "$(lower "${P_ID[p]}")" ] || [ "$w" = "$(lower "${P_GROUP[p]}")" ]; then P_TICK[p]=1; found=1; fi
+    done
+    if [ $found = 0 ]; then
+      s=""; for ((p = 0; p < PN; p++)); do s="$s ${P_ID[p]}"; done
+      die "there's no DMorph pack called '$w'. There are: standard, all, core, installed, or any of:$s"
+    fi
+  done
+}
+
 # ------------------------------------------------------------------ the arguments
-GAME=""; CHECK=0; YES=0; ONLY=""; SHORTCUT=1
+GAME=""; CHECK=0; YES=0; ONLY=""; SHORTCUT=1; WANT_DLLS=1; WANT_PACKS=0; PACKLIST=""; PACKFAIL=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 ;;
@@ -241,12 +594,18 @@ while [ $# -gt 0 ]; do
     --only) shift; ONLY=${1:-}; YES=1 ;;
     --only=*) ONLY=${1#--only=}; YES=1 ;;
     --no-shortcut) SHORTCUT=0 ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    --packs) WANT_PACKS=1 ;;
+    --packs=*) WANT_PACKS=1; PACKLIST=${1#--packs=} ;;
+    --remove-packs) WANT_PACKS=1; PACKPURGE=1 ;;
+    -h|--help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     -*) die "unknown option $1 (see --help)" ;;
     *) GAME=$1 ;;
   esac
   shift
 done
+# (--packs alone is the models only; with --only both)
+[ $WANT_PACKS = 1 ] && [ -z "$ONLY" ] && WANT_DLLS=0
+ASKWHAT=0; [ $YES = 0 ] && [ $WANT_PACKS = 0 ] && ASKWHAT=1
 
 say info "${C_BOLD}Octo Installer${C_OFF}${C_INFO} v$VERSION for $OSNAME - puts the OctoWoW client DLLs in, or brings the ones you have up to the newest versions (checked by SHA-256)."
 
@@ -331,14 +690,19 @@ else
   FRESH=1
 fi
 
-# ------------------------------------------------------------------ the tick list
+# ------------------------------------------------------------------ the tick boxes
 PICK=()
-for ((i = 0; i < N; i++)); do
-  PICK[i]=$(( D_OURS[i] == 1 ))
-  [ "${D_KIND[i]}" = helper ] && [[ "$(have "$i")" == needs* ]] && PICK[i]=0
-done
+pick_start() { # what is ticked to start with
+  local i
+  for ((i = 0; i < N; i++)); do
+    PICK[i]=$(( D_OURS[i] == 1 ))
+    [ "${D_KIND[i]}" = helper ] && [[ "$(have "$i")" == needs* ]] && PICK[i]=0
+  done
+}
+pick_none() { local i; for ((i = 0; i < N; i++)); do PICK[i]=0; done; }
+pick_start
 if [ -n "$ONLY" ]; then
-  for ((i = 0; i < N; i++)); do PICK[i]=0; done
+  pick_none
   IFS=',' read -r -a want <<<"$ONLY"
   for w in "${want[@]}"; do
     w=$(printf '%s' "$w" | tr -d ' '); found=0
@@ -347,50 +711,90 @@ if [ -n "$ONLY" ]; then
   done
 fi
 
-show_list() {
-  local i h mark
-  echo
-  say good "${C_BOLD}For our addons${C_OFF}${C_GOOD} (pfUI Octo, OctoBG, DmorphOcto and the rest use these - ticked to start with)"
-  for ((i = 0; i < N; i++)); do
-    [ $i = 5 ] && { echo; say info "${C_BOLD}Optional extras${C_OFF}${C_INFO} (from the Vanilla Addon Index's DLL list - tick only what you want)"; }
-    h=$(have "$i"); mark="[ ]"; [ "${PICK[i]}" = 1 ] && mark="[x]"
-    printf ' %2d %s %-21s %s%-30s%s %s\n' $((i + 1)) "$mark" "${D_NAME[i]}" "$C_DIM" "$h" "$C_OFF" "${D_ABOUT[i]}"
-    [ -n "${D_WARN[i]}" ] && printf '%32s%s(!) %s%s\n' "" "$C_WARN" "${D_WARN[i]}" "$C_OFF"
-  done
-  echo
-}
-if [ "$YES" = 0 ]; then
+# the first screen: which of the two
+if [ "$ASKWHAT" = 1 ]; then
+  s="not in yet"; t=0; [ -f "$(ci_child "$GAME" "$PACKSTATE")" ] && { s="installed"; t=1; }
+  a=1; h=""
   while :; do
-    show_list
-    if [ -f "$LIST" ]; then say good "dlls.txt found."; else say good "No dlls.txt yet (a fresh install) - it will be made, and VanillaFixes put in if needed."; fi
-    say dim "Type numbers to tick / untick (like: 7 9), a = ours only, n = untick all, c = check for updates (changes nothing),"
-    say dim "Enter = Install / update, q = quit."
-    ask "> " || die "no answer from the keyboard - nothing was changed. (Run it in a terminal, or add --yes.)"
-    case "$REPLY" in
-      "") break ;;
-      q|Q) exit 0 ;;
-      c|C) CHECK=1; break ;;
-      a|A) for ((i = 0; i < N; i++)); do PICK[i]=$(( D_OURS[i] == 1 )); [ "${D_KIND[i]}" = helper ] && [[ "$(have "$i")" == needs* ]] && PICK[i]=0; done ;;
-      n|N) for ((i = 0; i < N; i++)); do PICK[i]=0; done ;;
-      *) for w in $REPLY; do
-           if [[ "$w" =~ ^[0-9]+$ ]] && [ "$w" -ge 1 ] && [ "$w" -le $N ]; then
-             k=$((w - 1)); if [ "${PICK[k]}" = 1 ]; then PICK[k]=0; else PICK[k]=1; fi
-           else say warn "'$w' isn't a number from the list."; fi
-         done ;;
+    menu_clear; M_TITLE="Octo Installer - what do you want to install or update?"; M_ACT="next"; M_HELP=$h
+    menu_row "$(printf '%-15s %s' "Game DLLs" "faster casting, crash fixes, for our addons")" $a 0 0 \
+      "SuperWoW, nampower, ClassicAPI and the rest. You pick which ones on the next screen."
+    menu_row "$(printf '%-15s %s' "DMorph models" "races, heroes, armour, weapons, mounts ($s)")" $t 0 0 \
+      "Look like almost anything, on your own screen. You pick what and how big on the next screen. Puts in everything DMorph needs."
+    menu
+    a=${M_TICK[0]}; t=${M_TICK[1]}
+    [ "$M_KEY" = q ] && { say dim "Nothing was changed."; exit 0; }
+    [ "$a$t" != 00 ] && break
+    h="(!) Nothing is ticked: press SPACE on a line to tick it, then ENTER."
+  done
+  WANT_DLLS=$a; WANT_PACKS=$t
+fi
+
+if [ $WANT_DLLS = 0 ]; then pick_none
+elif [ "$YES" = 0 ]; then
+  while :; do
+    menu_clear; M_DLL=(); M_TITLE="Game DLLs - tick what you want"
+    M_HELP="A = ours only    N = untick all    C = only check for updates (changes nothing)"
+    M_LETTERS="anc"; M_ACT="install"; [ $WANT_PACKS = 1 ] && M_ACT="next (DMorph models)"; [ $CHECK = 1 ] && M_ACT="check"
+    for ((i = 0; i < N; i++)); do
+      [ $i = 0 ] && { M_DLL[M_N]=-1; menu_row "For our addons (pfUI Octo, OctoBG, DmorphOcto and the rest use these)" 0 1 0 "Space ticks or unticks this whole group."; }
+      [ $i = 5 ] && { M_DLL[M_N]=-1; menu_row "Optional extras (tick only what you want)" 0 1 0 "From the Vanilla Addon Index's DLL list. Space ticks or unticks this whole group."; }
+      M_DLL[M_N]=$i; s=${D_ABOUT[i]}; [ -n "${D_WARN[i]}" ] && s="(!) ${D_WARN[i]} $s"
+      menu_row "$(printf '%-21s %-30s %s' "${D_NAME[i]}" "$(have "$i")" "${D_ABOUT[i]}")" "${PICK[i]}" 0 0 "$s"
+    done
+    menu
+    for ((i = 0; i < M_N; i++)); do [ "${M_DLL[i]}" -ge 0 ] && PICK[${M_DLL[i]}]=${M_TICK[i]}; done
+    case "$M_KEY" in
+      q) say dim "Nothing was changed."; exit 0 ;;
+      a) pick_start ;;
+      n) pick_none ;;
+      c) CHECK=1; break ;;
+      enter)
+        any=0; for ((i = 0; i < N; i++)); do [ "${PICK[i]}" = 1 ] && any=1; done
+        [ $any = 1 ] || [ $WANT_PACKS = 1 ] && break ;;
     esac
   done
 fi
-any=0; for ((i = 0; i < N; i++)); do [ "${PICK[i]}" = 1 ] && any=1; done
+any=$WANT_PACKS; for ((i = 0; i < N; i++)); do [ "${PICK[i]}" = 1 ] && any=1; done
 [ $any = 1 ] || die "tick at least one DLL first."
 
+PACKDROP=""
+if [ $WANT_PACKS = 1 ]; then
+  state_load
+  say dim "Getting the list of DMorph models..."
+  if packs_load; then
+    packs_have
+    if [ $PACKPURGE = 1 ]; then :
+    elif [ -n "$PACKLIST" ]; then packs_list "$PACKLIST"
+    elif [ "$YES" = 1 ]; then
+      packs_preset have; a=0; for ((p = 0; p < PN; p++)); do [ -n "${P_HAVE[p]}" ] && a=1; done; [ $a = 1 ] || packs_preset std
+    else
+      packs_menu || { say dim "Nothing was changed."; exit 0; }
+      packs_resolve
+      a=""; for ((p = 0; p < PN; p++)); do
+        [ $PACKPURGE = 0 ] && [ -n "${P_HAVE[p]}" ] && [ "${P_WANT[p]}" != 1 ] && { a="$a${a:+, }${P_GROUP[p]}: ${P_NAME[p]}"; PACKDROP="$PACKDROP $p"; }
+      done
+      if [ -n "$a" ] && [ $CHECK = 0 ]; then
+        say warn "You unticked models you have: $a."
+        yesno "Delete them from your game folder?" || { PACKDROP=""; say dim "They stay."; }
+      fi
+    fi
+  else
+    [ $PACKPURGE = 1 ] || { [ $WANT_DLLS = 0 ] && die "couldn't get the list of DMorph models. Check your internet and try again."; }
+    [ $PACKPURGE = 1 ] || { say bad "Couldn't get the list of DMorph models - only the DLLs are done now."; WANT_PACKS=0; PACKFAIL=1; }
+  fi
+  if [ $PACKPURGE = 1 ] && [ $CHECK = 0 ] && [ "$YES" = 0 ]; then
+    yesno "Remove ALL DMorph models from your game folder? (Your addons stay.)" || { say dim "Nothing was changed."; exit 0; }
+  fi
+fi
+
 # ------------------------------------------------------------------ the game must be closed
-if [ $CHECK = 0 ] && command -v pgrep >/dev/null 2>&1 && pgrep -if '[Ww][Oo][Ww]\.exe' >/dev/null 2>&1; then
+if [ $CHECK = 0 ] && command -v pgrep >/dev/null 2>&1 && pgrep -if '[Ww][Oo][Ww]\.exe' 2>/dev/null | grep -qvx "$$"; then
   die "the game is running. Close it completely (and its Wine, Lutris, Steam or CrossOver window), then run this again."
 fi
 
 TMP="$GAME/DLL-download-$$"
 mkdir -p "$TMP" || die "can't write in $GAME. Is it your folder? (Check its owner with ls -ld.)"
-trap 'rm -rf "$TMP"' EXIT
 ERRF="$TMP/curl-error.txt"
 STAMP=$(date +%Y%m%d-%H%M%S)
 CHANGED=0; LISTCHANGED=0; REFUSED=0; MISSED=""
@@ -415,8 +819,8 @@ vanillafixes() {
   url=$VFPINNED
   z="$TMP/vanillafixes.zip"
   fetch "$url" "$z" || { say bad "VanillaFixes: not done - $(why)"; return; }
+  unz "$z" "$TMP/vf" 2>/dev/null
   for f in "${missing[@]}"; do
-    unzip -q -o -j -C "$z" "*$f" -d "$TMP/vf" 2>/dev/null
     local got; got=$(find_ci_r "$TMP/vf" "$f")
     [ -n "$got" ] || { say bad "VanillaFixes: $f was not in the download."; return; }
     local want=$VF_DLL_SHA; [ "$f" = VanillaFixes.exe ] && want=$VF_EXE_SHA
@@ -695,6 +1099,245 @@ install_helper() { # index
   CHANGED=$((CHANGED + 1))
 }
 
+luastr() { printf '"%s"' "$(printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+# ---- DMorph models: download, check, put in (what Get-PackFile, Install-PackHelper ... do on Windows)
+get_big() { # url dest size sha256 label -> 0; goes on where a broken download stopped, checks the SHA-256
+  local part="$2.${4:0:8}.part" from now bad=0 old rc
+  for old in "$2".*.part; do [ -f "$old" ] && [ "$old" != "$part" ] && rm -f "$old"; done   # (of an older version)
+  while :; do
+    from=0; [ -f "$part" ] && from=$(fsize "$part")
+    if [ "$from" -gt "$3" ]; then rm -f "$part"; from=0; fi
+    if [ "$from" -lt "$3" ]; then
+      [ "$from" -gt 0 ] && say dim "  carrying on from $((from * 100 / $3))%..."
+      if [ -t 2 ]; then curl -fL -# --connect-timeout 20 --speed-limit 1024 --speed-time 60 -A "$UA" -C "$from" -o "$part" "$1"; rc=$?
+      else curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -A "$UA" -C "$from" -o "$part" "$1" 2>"$ERRF"; rc=$?; fi
+      [ $rc = 23 ] && die "couldn't write $part - is the disk full? Make room and run this again; it carries on where it stopped."
+      [ $rc = 130 ] && exit 130
+      { [ $rc = 33 ] || [ $rc = 36 ]; } && rm -f "$part"
+      now=0; [ -f "$part" ] && now=$(fsize "$part")
+      if [ "$now" != "$3" ]; then
+        # (only tries that brought nothing count, so a shaky line still gets there)
+        if [ "$now" -gt "$from" ]; then bad=0; else bad=$((bad + 1)); fi
+        [ $bad -ge 5 ] && { say bad "$5: couldn't download it. What came down is kept: run this again and it carries on."; return 1; }
+        say warn "  the download stopped - trying again..."; sleep $((bad * 3 + 1)); continue
+      fi
+    fi
+    [ "$3" -gt 20971520 ] && say dim "  checking the file..."
+    if [ "$(sha_of "$part")" = "$4" ]; then
+      mv -f "$part" "$2" || die "couldn't put $(basename "$2") in place. Is the game closed?"
+      return 0
+    fi
+    rm -f "$part"; bad=$((bad + 2))
+    [ $bad -ge 5 ] && { say bad "$5: the file keeps coming down damaged. Tell us on the OctoWoW Discord."; return 1; }
+    say warn "  $5: the file came down damaged - downloading it again..."
+  done
+}
+# Does this archive hold that file? Just enough MPQ to look in its hash table, in plain bash (nothing to install).
+mpq_has() { # file name
+  local cr=() row=() seed=1048577 i j k a=0 c off=-1 hto hte v s1 s2 h1=0 h2=0 t key mask=4294967295 n e0=0 m
+  for ((i = 0; i < 4096; i += 512)); do
+    m=$(od -An -v -t x1 -j $i -N 4 "$1" 2>/dev/null | tr -d ' \n'); [ "$m" = 4d50511a ] && { off=$i; break; }
+  done
+  [ $off -ge 0 ] || return 1
+  hto=$(od -An -t u4 -j $((off + 16)) -N 4 "$1" | tr -d ' \n'); hte=$(od -An -t u4 -j $((off + 24)) -N 4 "$1" | tr -d ' \n')
+  [ -n "$hto" ] && [ -n "$hte" ] && [ "$hte" -gt 0 ] && [ "$hte" -le 1048576 ] || return 1
+  for ((i = 0; i < 256; i++)); do
+    for ((k = 0, j = i; k < 5; k++, j += 256)); do
+      seed=$(((seed * 125 + 3) % 2796203)); a=$(((seed & 65535) << 16)); seed=$(((seed * 125 + 3) % 2796203)); cr[j]=$((a | (seed & 65535)))
+    done
+  done
+  m=$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')
+  for t in 1 2; do
+    s1=2146271213; s2=4008636142
+    for ((i = 0; i < ${#m}; i++)); do
+      c=$(printf '%d' "'${m:i:1}")
+      s1=$(((cr[t * 256 + c] ^ (s1 + s2)) & mask)); s2=$(((c + s1 + s2 + (s2 << 5) + 3) & mask))
+    done
+    if [ $t = 1 ]; then h1=$s1; else h2=$s1; fi
+  done
+  key=3283040112; seed=4008636142; n=0   # (the key of "(hash table)")
+  while read -r -a row; do
+    for v in "${row[@]}"; do
+      seed=$(((seed + cr[1024 + (key & 255)]) & mask)); v=$(((v ^ (key + seed)) & mask))
+      key=$((((~key << 21) + 286331153) & mask | (key >> 11))); seed=$(((v + seed + (seed << 5) + 3) & mask))
+      case $((n & 3)) in
+        0) e0=$v ;;
+        1) a=$v ;;
+        3) [ $e0 = $h1 ] && [ $a = $h2 ] && [ $v -lt 4294967294 ] && return 0 ;;
+      esac
+      n=$((n + 1))
+    done
+  done < <(od -An -v -t u4 -j $((off + hto)) -N $((hte * 16)) "$1" 2>/dev/null)
+  return 1
+}
+old_dmorph() { # every old DMorph patch in Data (DmorphPort.txt inside), one a line; never the packs
+  local f b
+  for f in "$DATA"/*; do
+    [ -f "$f" ] || continue
+    b=$(lower "$(basename "$f")")
+    [[ "$b" == patch-*.mpq ]] && [[ "$b" != patch-z-octo-* ]] && mpq_has "$f" DmorphPort.txt && printf '%s\n' "$f"
+  done
+}
+packs_status() { # Interface/AddOns/DMorph_Ported/PackStatus.lua: what DMorph tells you at login
+  local dir p f mb
+  dir=$(ci_child "$ADDONS" DMorph_Ported); [ -d "$dir" ] || return 0
+  { echo "-- Written by the Octo Installer: DMorph packs with a newer version ready. Don't edit."
+    printf 'DMorphPackStatus = { checked = "%s", due = {\n' "$(date '+%Y-%m-%d %H:%M')"
+    for ((p = 0; p < PN; p++)); do
+      case "${P_HAVE[p]}" in update|part) ;; *) continue ;; esac
+      mb=0; for ((f = 0; f < FN; f++)); do [ "${F_PACK[f]}" = $p ] && [ "${F_OK[f]}" = 0 ] && mb=$((mb + F_SIZE[f])); done
+      printf '  { id = %s, name = %s, mb = %d },\n' "$(luastr "${P_ID[p]}")" "$(luastr "${P_NAME[p]}")" $(((mb + 1048575) / 1048576))
+    done
+    echo "} }"; } >"$dir/PackStatus.lua"
+}
+bare() { lower "$(printf '%s' "$1" | tr -d '[:space:]')"; }
+extra_at() { local i; for ((i = 0; i < XN; i++)); do [ "${X_ID[i]}" = "$1" ] && { XI=$i; return 0; }; done; return 1; }
+packs_tools() { # VanillaHelpers, DmorphHelper, the two switches, the DmorphOcto addon and its model list; 1 = not all in
+  local t got l out=() put=0
+  # VanillaHelpers: without it DmorphHelper never starts and not one pack would load
+  t=$(ci_child "$GAME" VanillaHelpers.dll)
+  if [ ! -f "$t" ]; then
+    got="$TMP/VanillaHelpers.dll"
+    fetch "$VH_URL" "$got" || { say bad "VanillaHelpers: couldn't download it ($(why))."; return 1; }
+    pinned "$got" "$VH_SHA" || { refused VanillaHelpers "$got" "$VH_SHA"; return 1; }
+    cp "$got" "$t" || return 1
+    say good "VanillaHelpers: in (DMorph needs it)."; CHANGED=$((CHANGED + 1))
+  fi
+  extra_at helper || { say bad "The pack list has no DmorphHelper."; return 1; }
+  t=$(ci_child "$GAME" DmorphHelper.dll)
+  if [ ! -f "$t" ] || [ "$(sha_of "$t")" != "${X_SHA[XI]}" ]; then
+    got="$TMP/DmorphHelper.dll"
+    get_big "$BASEURL${X_KEY[XI]}" "$got" "${X_SIZE[XI]}" "${X_SHA[XI]}" DmorphHelper || return 1
+    put=0; [ -f "$t" ] && { backup "$t"; put=1; }
+    cp "$got" "$t" || return 1
+    if [ $put = 1 ]; then say good "DmorphHelper: updated to the newest (the old one is in DLL-backups)."
+    else say good "DmorphHelper: in (it lets the game load the models)."; fi
+    CHANGED=$((CHANGED + 1))
+  fi
+  # both in dlls.txt, DmorphHelper right after VanillaHelpers
+  if ! listed VanillaHelpers.dll || ! listed DmorphHelper.dll; then
+    put=0; listed VanillaHelpers.dll || put=1
+    for l in "${LINES[@]+"${LINES[@]}"}"; do
+      [ "$(bare "$l")" = dmorphhelper.dll ] && continue
+      out+=("$l"); [ "$(bare "$l")" = vanillahelpers.dll ] && out+=(DmorphHelper.dll)
+    done
+    [ $put = 1 ] && out+=(VanillaHelpers.dll DmorphHelper.dll)
+    LINES=("${out[@]}"); LISTCHANGED=1; say good "VanillaHelpers.dll and DmorphHelper.dll: in dlls.txt."
+  fi
+  t=$(ci_child "$GAME" "$PACKSWITCH")
+  printf '%s\r\n' "DMorph packs: lets the game load Data\\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." >"$t" || return 1
+  t=$(ci_child "$GAME" "$PACKHD")
+  [ -f "$t" ] || { printf '%s' "DMorph HD skin: delete this file to go back to the normal 256x256 skin." >"$t" || return 1; }
+  dmorph_addon || return 1
+  extra_at addon || return 0
+  t=$(ci_child "$ADDONS" DMorph_Ported); state_sha addon
+  if [ ! -f "$(ci_child "$t" DMorph_Ported.toc)" ] || [ "$STSHA" != "${X_SHA[XI]}" ]; then
+    got="$TMP/DMorph_Ported.zip"
+    get_big "$BASEURL${X_KEY[XI]}" "$got" "${X_SIZE[XI]}" "${X_SHA[XI]}" "DMorph's model list" || return 1
+    rm -rf "$TMP/ported"; mkdir -p "$TMP/ported" "$ADDONS"
+    unz "$got" "$TMP/ported" 2>/dev/null && [ -f "$TMP/ported/DMorph_Ported/DMorph_Ported.toc" ] || { say bad "DMorph's model list: the download can't be opened."; return 1; }
+    rm -rf "$t"; mv "$TMP/ported/DMorph_Ported" "$ADDONS/DMorph_Ported" || return 1
+    state_set addon "${X_SHA[XI]}" "${X_SIZE[XI]}" ""
+    say good "DMorph's model list (DMorph_Ported addon): in."; CHANGED=$((CHANGED + 1))
+  fi
+  return 0
+}
+dmorph_addon() { # the DmorphOcto addon (the morph window): put in when missing, updated when older (never a git folder)
+  local dst mine="" tag url="" want="" z
+  dst=$(ci_child "$ADDONS" DmorphOcto)
+  [ -d "$dst/.git" ] && return 0
+  [ -f "$(ci_child "$dst" DmorphOcto.toc)" ] && mine=$(toc_version "$(ci_child "$dst" DmorphOcto.toc)")
+  JSON=$(curl -fsSL --connect-timeout 20 --max-time 30 -A "$UA" "${GHAPI}bdot89/DmorphOcto/releases/latest" 2>/dev/null) || JSON=""
+  tag=$(json_str tag_name | head -n 1); tag=${tag#v}
+  if [ -n "$mine" ]; then { [ -n "$tag" ] && ver_newer "$tag" "$mine"; } || return 0; fi
+  if [ -n "$JSON" ]; then url=$(json_str browser_download_url | grep '/DmorphOcto\.zip$' | head -n 1); [ -n "$url" ] && want=$(asset_sha "$url"); fi
+  [ -n "$url" ] || url="https://github.com/bdot89/DmorphOcto/releases/latest/download/DmorphOcto.zip"
+  z="$TMP/dmorphocto"
+  if ! get_zip "$url" "$z" "$want" || [ ! -f "$z/DmorphOcto/DmorphOcto.toc" ]; then
+    [ -n "$mine" ] && { say warn "DmorphOcto addon: couldn't update it ($(why)). Yours ($mine) stays."; return 0; }
+    say bad "DmorphOcto addon: couldn't download it ($(why))."; return 1
+  fi
+  mkdir -p "$ADDONS"
+  [ -d "$dst" ] && { backup "$dst" DmorphOcto; rm -rf "$dst"; }
+  mv "$z/DmorphOcto" "$ADDONS/DmorphOcto" || return 1
+  tag=$(toc_version "$ADDONS/DmorphOcto/DmorphOcto.toc"); CHANGED=$((CHANGED + 1))
+  if [ -n "$mine" ]; then say good "DmorphOcto addon: updated from $mine to $tag (the old one is in DLL-backups/AddOns)."
+  else say good "DmorphOcto addon $tag: in (the morph window)."; fi
+}
+pack_id() { local i; for ((i = 0; i < PN; i++)); do [ "$(lower "${P_ID[i]}")" = "$1" ] && return 0; done; return 1; }
+pack_files() { # pack old|all : removes its archives in Data (old = only the ones the list no longer names)
+  local q b f id known
+  id=$(lower "${P_ID[$1]}")
+  for q in "$DATA"/*; do
+    b=$(basename "$q"); known=$(lower "$b")
+    [[ "$known" =~ ^patch-z-octo-(.*)\.mpq$ ]] || continue
+    known=${BASH_REMATCH[1]}
+    if [ "$known" != "$id" ]; then
+      # (armour-1 is a pack of its own, items-1 is a part of "items")
+      pack_id "$known" && continue
+      [[ "$known" =~ ^(.*)-[0-9]+$ ]] && [ "${BASH_REMATCH[1]}" = "$id" ] || continue
+    fi
+    known=0; for ((f = 0; f < FN; f++)); do [ "$(lower "${F_NAME[f]}")" = "$(lower "$b")" ] && known=1; done
+    [ "$2" = old ] && [ $known = 1 ] && continue
+    rm -f "$q" && state_del "$b"
+  done
+}
+packs_install() { # P_TICK -> 0 all in, 1 not finished
+  local p f need=0 free n=0 have q old b i=0 tot=0
+  packs_resolve
+  [ $CHECK = 1 ] || mkdir -p "$DATA" || die "can't write in $GAME."
+  for ((f = 0; f < FN; f++)); do
+    [ "${P_WANT[${F_PACK[f]}]}" = 1 ] && [ "${F_OK[f]}" = 0 ] || continue
+    q=$(ci_child "$DATA" "${F_NAME[f]}")
+    # there already but not on our list (copied over from another PC): checked instead of downloaded again
+    if [ $CHECK = 0 ] && [ -f "$q" ] && [ "$(fsize "$q")" = "${F_SIZE[f]}" ] && [ "$(sha_of "$q")" = "${F_SHA[f]}" ]; then
+      F_OK[f]=1; state_set "${F_NAME[f]}" "${F_SHA[f]}" "${F_SIZE[f]}" "${P_ID[${F_PACK[f]}]}"; continue
+    fi
+    b="$q.${F_SHA[f]:0:8}.part"; have=0; [ -f "$b" ] && have=$(fsize "$b")
+    need=$((need + F_SIZE[f] - have)); tot=$((tot + 1))
+  done
+  for ((p = 0; p < PN; p++)); do [ "${P_WANT[p]}" = 1 ] && n=$((n + 1)); done
+  human $need
+  if [ $CHECK = 1 ]; then say info "DMorph models: $n packs ticked, $HUMAN would be downloaded."; return 0; fi
+  free=$(df -Pk "$GAME" 2>/dev/null | awk 'NR == 2 { print $4 }')
+  if [[ "$free" =~ ^[0-9]+$ ]] && [ $need -gt 0 ] && [ $((need / 1024 + 1048576)) -gt "$free" ]; then
+    b=$HUMAN; human $((free * 1024)); say bad "Not enough room: $b to download (and 1 GB to spare), but only $HUMAN is free on that disk. Tick fewer packs."; return 1
+  fi
+  if [ $tot -gt 0 ]; then say info "DMorph models: $n packs, $HUMAN to download. Ctrl+C stops it; next time it carries on where it was."
+  else say info "DMorph models: $n packs, nothing to download."; fi
+  packs_tools || return 1
+  # old DMorph patches from before the packs load the same tables twice (crash at the character list): they always go
+  # (looking inside the bigger archives takes up to half a minute, so only when something is being put in)
+  if [ $tot -gt 0 ]; then
+    say dim "Looking for old DMorph patches..."; old=$(old_dmorph)
+    if [ -n "$old" ]; then while IFS= read -r q; do rm -f "$q" && say good "Old DMorph patch removed: $(basename "$q")."; done <<<"$old"; fi
+  fi
+  for ((f = 0; f < FN; f++)); do
+    p=${F_PACK[f]}; [ "${P_WANT[p]}" = 1 ] && [ "${F_OK[f]}" = 0 ] || continue
+    i=$((i + 1)); human "${F_SIZE[f]}"
+    say info "[$i of $tot] ${P_GROUP[p]}: ${P_NAME[p]} ($HUMAN)"
+    get_big "$BASEURL${F_KEY[f]}" "$(ci_child "$DATA" "${F_NAME[f]}")" "${F_SIZE[f]}" "${F_SHA[f]}" "${P_NAME[p]}" || { packs_have; packs_status; return 1; }
+    F_OK[f]=1; state_set "${F_NAME[f]}" "${F_SHA[f]}" "${F_SIZE[f]}" "${P_ID[p]}"
+    CHANGED=$((CHANGED + 1))
+  done
+  # a pack's old parts that the list no longer names (it was split differently)
+  for ((p = 0; p < PN; p++)); do [ "${P_WANT[p]}" = 1 ] && pack_files $p old; done
+  packs_have; packs_status
+  say good "DMorph models: all $n packs are in."
+  return 0
+}
+packs_purge() { # every DMorph archive, the switch and the list go; addons and DLLs stay
+  local q b n=0 old; DATA=$(ci_child "$GAME" Data)
+  old=$(old_dmorph)
+  for q in "$DATA"/*; do
+    b=$(lower "$(basename "$q")")
+    case "$b" in patch-z-octo-*.mpq) rm -f "$q" && n=$((n + 1)) ;; patch-z-octo-*.part) rm -f "$q" ;; esac
+  done
+  if [ -n "$old" ]; then while IFS= read -r q; do rm -f "$q" && n=$((n + 1)); done <<<"$old"; fi
+  rm -f "$(ci_child "$GAME" "$PACKSWITCH")" "$(ci_child "$GAME" "$PACKSTATE")"; SN=0
+  say good "Removed all DMorph models ($n files). Your addons and everything else are untouched."
+}
+
 # ------------------------------------------------------------------ the run
 if [ $FRESH = 1 ]; then
   # (a fresh install has no dlls.txt until the game was started once: made, with the launcher's DLLs that are there)
@@ -705,8 +1348,8 @@ if [ $FRESH = 1 ]; then
   LISTCHANGED=1
   if [ $CHECK = 1 ]; then say info "dlls.txt: none yet - would be made."; else say good "dlls.txt: none yet - making it."; fi
 fi
-vanillafixes
-raid_marks
+[ $PACKPURGE = 1 ] || vanillafixes
+[ $WANT_DLLS = 1 ] && raid_marks
 for ((i = 0; i < N; i++)); do
   [ "${PICK[i]}" = 1 ] && [ "${D_KIND[i]}" != helper ] || continue
   say dim "Getting ${D_NAME[i]}..."
@@ -768,6 +1411,25 @@ for ((i = 0; i < N; i++)); do
   install_helper "$i"
 done
 
+# the DMorph models
+if [ $WANT_PACKS = 1 ]; then
+  if [ $PACKPURGE = 1 ]; then
+    if [ $CHECK = 1 ]; then say info "All DMorph models would be removed."; else packs_purge; CHANGED=$((CHANGED + 1)); fi
+  else
+    if [ $CHECK = 0 ]; then for p in $PACKDROP; do pack_files "$p" all; say good "${P_GROUP[p]}: ${P_NAME[p]}: removed."; CHANGED=$((CHANGED + 1)); done; packs_have; fi
+    packs_install || PACKFAIL=1
+  fi
+elif [ -f "$(ci_child "$GAME" "$PACKSTATE")" ]; then
+  # only the DLLs this time: say when models this game has got newer
+  state_load
+  if packs_load; then
+    packs_have; s=""
+    for ((p = 0; p < PN; p++)); do case "${P_HAVE[p]}" in update|part) s="$s${s:+, }${P_NAME[p]}" ;; esac; done
+    [ $CHECK = 1 ] || packs_status
+    [ -n "$s" ] && say warn "DMorph models with a newer version: $s. Run this again and tick DMorph models."
+  fi
+fi
+
 # Windows-style paths, the way the game sees the folder under Wine:
 # .../drive_c/x -> C:\x, anything else -> Z:\... (Wine's Z: is /)
 winpath() {
@@ -796,7 +1458,7 @@ if [ $CHECK = 0 ] && [ -f "$LIST" ]; then
 fi
 
 # pfUI Octo itself
-if [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ]; then
+if [ $WANT_DLLS = 1 ] && [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ]; then
   say info "pfUI Octo is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI"
   say info "  (no launcher? unzip pfUI.zip from https://github.com/bdot89/pfUI-Octo/releases/latest into Interface/AddOns)"
 fi
@@ -873,7 +1535,7 @@ Categories=Game;"
   fi
 }
 MADE=0
-play_shortcut
+[ $PACKPURGE = 1 ] || play_shortcut
 
 # (1.5.0) a refused download: say what it is
 if [ $REFUSED -gt 0 ]; then
@@ -892,7 +1554,6 @@ done
 for f in VanillaFixes.exe VfPatcher.dll; do [ -f "$(ci_child "$GAME" "$f")" ] || gone+=("$f"); done
 # (2.3.0) the PC report pfUI Octo reads (Settings > Performance > Best FPS for your PC): Interface/AddOns/OctoPC,
 # global OCTO_PC, the same fields as the Windows one where Linux has them. Only reads; changes nothing.
-luastr() { printf '"%s"' "$(printf '%s' "$1" | tr -d '\r\n' | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
 pc_report() {
   local dir out gpu maker drv vram osn kern cpu ram gm hz
   dir=$(ci_path "$GAME" "Interface/AddOns")/OctoPC
@@ -953,6 +1614,12 @@ if [ -n "$MISSED" ]; then
   say bad "Not finished: could not download $MISSED (see the lines above). What you had is still in place. Run this again later."
   exit 1
 fi
+if [ $PACKFAIL = 1 ]; then
+  say bad "Not finished: the DMorph models are not all in (see the lines above). Nothing is lost: run this again and it carries on."
+  exit 1
+fi
+if [ $PACKPURGE = 1 ]; then say good "Done."; exit 0; fi
+[ $WANT_PACKS = 1 ] && say good "In game: type /dmorph to open DMorph and pick a look."
 how="From now on start the game through VanillaFixes.exe (OctoLauncher's Play with vanillaFixes on, or Play OctoWoW) - never WoW.exe itself, which loads no DLLs."
 if [ $CHANGED -gt 0 ] || [ $LISTCHANGED = 1 ] || [ $MADE = 1 ]; then
   say good "Done! $how The first start after new DLLs, VanillaFixes may ask you to confirm the DLL list: say yes."

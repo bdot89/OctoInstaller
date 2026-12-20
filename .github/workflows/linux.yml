@@ -1,0 +1,36 @@
+# install-linux.sh's DMorph models (tests/packs.sh) on real Linuxes and a real Mac (its own bash 3.2 and tools)
+name: Linux and Mac packs test
+on:
+  workflow_dispatch:
+  push:
+    paths: ["install-linux.sh", "tests/packs.sh", "tests/menu.py", ".github/workflows/linux.yml"]
+permissions:
+  contents: read
+jobs:
+  ubuntu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/packs.sh
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: /bin/bash tests/packs.sh
+  others:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "fedora:latest", get: "dnf install -y python3 perl findutils diffutils" }
+          - { image: "archlinux:latest", get: "pacman -Sy --noconfirm python perl" }
+          - { image: "debian:stable", get: "apt-get update && apt-get install -y python3 perl curl" }
+    container: ${{ matrix.image }}
+    steps:
+      - run: ${{ matrix.get }}
+      - uses: actions/checkout@v4
+      - run: bash tests/packs.sh

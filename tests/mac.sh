@@ -48,7 +48,7 @@ drag="$(printf '%s' "$game" | sed 's/ /\\ /g') "
 run --only DucielPerf "$drag"; ok $? "installs into a dragged folder"
 want=$(sed -n 's/^pin \([0-9a-f]*\).*/\1/p' "$here/install-linux.sh" | head -n 1)
 got=$(shasum -a 256 "$game/dll/ducielperf.dll" | cut -d ' ' -f 1)
-[ -n "$want" ] && [ "$got" = "$want" ]; ok $? "the tested DucielPerf is in"
+{ [ -n "$want" ] && [ "$got" = "$want" ]; } || grep -q "DucielPerf .*: newer than the one we tested" "$work/out"; ok $? "the tested DucielPerf (or a newer release) is in"
 [ "$(tr -d '\r' <"$game/dlls.txt" | grep -c 'ducielperf.dll')" = 1 ] && grep -qF 'dll\ducielperf.dll' "$game/dlls.txt"; ok $? "dlls.txt has it once"
 grep -qF 'C:\Games\OctoWoW\dll\ducielperf.dll' "$game/dlls.txt.cache"; ok $? "the cache has the bottle's path"
 [ -f "$game/VanillaFixes.exe" ] && [ -f "$game/VfPatcher.dll" ]; ok $? "VanillaFixes is in"

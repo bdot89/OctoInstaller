@@ -181,23 +181,27 @@ SUPERWOW AND WINDOWS DEFENDER
   Exceptions, restore SuperWoWhook.dll or add the game folder as an exception.
 
 LINUX (WINE, PROTON, LUTRIS)
-  The window and the .bat are Windows-only. On Linux use install-linux.sh in
-  this folder: the same DLLs, pins, tick list and safety rules, in a terminal.
-  It needs only bash, curl, unzip and sha256sum.
+  No .bat needed: Linux has its own installer with tick boxes for the game DLLs
+  AND the DMorph models (races, heroes, armour, weapons, mounts). It needs only
+  bash and curl.
     1. Close the game.
     2. Open a terminal in this folder and run, with your own game folder
        (the one with WoW.exe in it):
          bash install-linux.sh ~/Games/OctoWoW
        Leave the folder out and it asks for it.
-    3. Type numbers to tick / untick, c to only check, Enter to install / update.
-    4. Start the game through VanillaFixes.exe, never WoW.exe:
-       - plain Wine: the "Play OctoWoW" launcher it makes (desktop + app menu,
-         or Play OctoWoW.sh in the game folder)
+    3. Arrow keys move, Space ticks, Enter goes on. The bottom line shows the
+       size of the models you picked (M = smallest, S = standard, E = all).
+    4. Start the game through VanillaFixes.exe, never WoW.exe, or neither the
+       DLLs nor the models load:
        - Lutris: Configure > Game options > Executable = VanillaFixes.exe
        - Steam / Proton: Properties > Target = VanillaFixes.exe in the game folder
-  Options: --check, --yes, --only "SuperWoW,LockPort", --no-shortcut.
+       - plain Wine: the "Play OctoWoW" launcher it makes (desktop + app menu,
+         or Play OctoWoW.sh in the game folder)
+    5. In game type /dmorph.
+  To update, or if a download stopped: run it again, it carries on.
+  Options: --packs, --packs=standard, --remove-packs, --check, --yes,
+  --only "SuperWoW,LockPort", --no-shortcut.
   WowPresence only reaches Discord through a Wine-Discord bridge (rpc-bridge).
-  Not tested on a real Linux PC yet.
 
 MAC (CROSSOVER, WHISKY, WINE)
   The Linux script also runs on a Mac:
@@ -205,7 +209,7 @@ MAC (CROSSOVER, WHISKY, WINE)
     2. Open Terminal in this folder and run:  bash install-linux.sh
     3. If it asks for the game folder, drag the folder with WoW.exe in it
        from Finder into the Terminal window and press Enter.
-    4. Press Enter to install / update.
+    4. Arrow keys move, Space ticks, Enter goes on.
     5. Start the game through VanillaFixes.exe, never WoW.exe (CrossOver: Run
        Command in the game's bottle; Whisky: Run).
 

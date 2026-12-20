@@ -48,7 +48,7 @@
 ## 🔌 DLLs tab
 
 It puts in the client DLLs you don't have yet, and brings the ones you have up to the **newest version**, straight from their authors' release pages, each file checked by its SHA-256 (see [Newest releases](#newest-releases)). Run it again any time to update.
-**On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal command does the same. **On a Mac?** See [Mac](#mac-crossover-whisky-wine).
+**On Linux?** See [Linux](#linux-wine-proton-lutris): one terminal line with tick boxes, for the DLLs and the DMorph models. **On a Mac?** See [Mac](#mac-crossover-whisky-wine).
 
 ## 🧩 DMorph packs tab (3.0.0)
 
@@ -230,36 +230,47 @@ It's a well-known OctoWoW / Turtle WoW mod, but only allow it if you trust it. T
 
 ## Linux (Wine, Proton, Lutris)
 
-The window and the `.bat` are Windows-only. On Linux use **`install-linux.sh`** instead. It does the same job in a terminal: the same DLL list, the same tick boxes, the same safety rules. It only needs `bash`, `curl`, `unzip` and `sha256sum`, which nearly every Linux already has. It uses the same pins, checked with `sha256sum`.
+No `.bat` needed. Linux has its own installer, **`install-linux.sh`**, with tick boxes for both the **game DLLs** and the **DMorph models** (races, heroes, armour, weapons, mounts).
 
-**Quickest: one line, nothing to download first**
+**1. Close the game.**
 
-Open a terminal and paste this, with your own game folder at the end (the folder with `WoW.exe` in it):
+**2. Open a terminal and paste this**, with your own game folder at the end (the folder with `WoW.exe` in it):
 
 ```
-bash <(curl -fsSL https://raw.githubusercontent.com/bdot89/OctoInstaller/main/install-linux.sh) ~/Games/OctoWoW
+curl -fsSL https://raw.githubusercontent.com/bdot89/OctoInstaller/main/install-linux.sh -o octo.sh && bash octo.sh ~/Games/OctoWoW
 ```
 
-**Or from the release zip**
+**3. Tick what you want.** Arrow keys move, **Space** ticks, **Enter** goes on:
 
-1. Download the zip from the [latest release](https://github.com/bdot89/OctoInstaller/releases/latest) and unzip it.
-2. Open a terminal in the unzipped `Octo Installer` folder.
-3. Run `bash install-linux.sh ~/Games/OctoWoW` with your own game folder. Leave the folder out and it asks you for it (Tab completes the path).
+```
+Octo Installer - what do you want to install or update?
+ARROW KEYS move    SPACE ticks / unticks    ENTER = next    Q = quit
 
-**Then**
+     [x] Game DLLs       faster casting, crash fixes, for our addons
+ >   [x] DMorph models   races, heroes, armour, weapons, mounts (not in yet)
+```
 
-1. **Close the game** first.
-2. You see the list. Type numbers to tick or untick (like `7 9`), `c` to only check for updates, or just press **Enter** to install / update.
-3. It puts the DLLs in, adds them to `dlls.txt`, and puts in VanillaFixes if it's missing, just as on Windows.
-4. **Start the game through `VanillaFixes.exe`, never `WoW.exe`**, or none of the DLLs load:
-   - **Plain Wine:** the tool makes **`Play OctoWoW.sh`** in the game folder and a **Play OctoWoW** launcher on your desktop and in your app menu. The first time, your desktop may ask you to allow launching it.
+On the models page the line at the bottom shows how big your choice is. **S** = standard (about 6 GB), **M** = the smallest (under 1 GB), **E** = everything (about 29 GB), **R** = remove all models.
+
+**4. Start the game through `VanillaFixes.exe`, never `WoW.exe`**, or neither the DLLs nor the models load:
    - **Lutris:** right-click the game > **Configure** > **Game options** > **Executable**: pick `VanillaFixes.exe` in the game folder.
    - **Steam / Proton** (as a non-Steam game): **Properties** > **Target**: the game folder's `VanillaFixes.exe`, **Start in**: the game folder.
+   - **Plain Wine:** the tool makes **`Play OctoWoW.sh`** in the game folder and a **Play OctoWoW** launcher on your desktop and in your app menu. The first time, your desktop may ask you to allow launching it.
    - **OctoLauncher** under Wine: turn its **vanillaFixes** mod on, as on Windows.
 
-The tool prints the right one of these for your setup when it's done.
+**5. In game, type `/dmorph`** to open DMorph and pick a look.
 
-**Options:** `--check` only says what would change. `--yes` skips the list and installs what's ticked to start with. `--only "SuperWoW,LockPort"` installs just those. `--no-shortcut` makes no launcher.
+**Good to know about the models**
+
+- It puts in everything DMorph needs by itself: the DmorphOcto addon, DmorphHelper, VanillaHelpers and VanillaFixes.
+- Every file is checked by SHA-256. If the download stops, or you stop it with Ctrl+C, run the same line again: it carries on where it was.
+- **To update, run the same line again** and press Enter. Only what changed is downloaded.
+- Unticking a model you have asks whether to delete it. Old DMorph patches from before the packs are taken out; all other patches in `Data` stay.
+- **Models don't show in game?** Look at `DmorphHelper_Archives.log` in the game folder. It should say `ON`. If the file isn't there, the game was started through `WoW.exe` instead of `VanillaFixes.exe`.
+
+**Without the tick boxes:** `--packs` goes straight to the models, `--packs=standard` (or `all`, `core`, `installed`, or names like `race-worgen,weapons,mounts`) asks nothing, `--remove-packs` takes them out. For the DLLs: `--check` only says what would change, `--yes` installs what's ticked to start with, `--only "SuperWoW,LockPort"` just those. `--no-shortcut` makes no launcher.
+
+It only needs `bash` and `curl`. You can also unzip the [latest release](https://github.com/bdot89/OctoInstaller/releases/latest) and run `bash install-linux.sh ~/Games/OctoWoW` in its folder.
 
 **Good to know on Linux**
 
@@ -269,11 +280,11 @@ The tool prints the right one of these for your setup when it's done.
 - **WowPresence** (Discord status) only reaches Discord on Linux through a Wine-to-Discord bridge such as *rpc-bridge* or *wine-discord-ipc-bridge*. The rest of the DLLs don't need anything extra.
 - No antivirus steps are needed: Linux doesn't block SuperWoW.
 - There's no AppImage on purpose. An AppImage would only wrap this same script, and the script runs on any Linux that has bash.
-- **Not tested on a real Linux PC yet.** It was tested in bash on Windows against a pretend game folder (real downloads, real installs, updates and dlls.txt). If something goes wrong, tell us on Discord.
+- **Tested:** the installer itself on Ubuntu (real downloads, installs, updates, removing). Playing with the models under Wine or Proton we haven't tested ourselves yet: tell us on Discord how it goes.
 
 ## Mac (CrossOver, Whisky, Wine)
 
-The `.bat` is Windows-only, but the Linux script also runs on a Mac, with nothing to install first. It puts the DLLs into the game folder you already play from.
+The `.bat` is Windows-only, but the Linux script also runs on a Mac, with nothing to install first. It puts the DLLs, and the DMorph models if you tick them, into the game folder you already play from.
 
 1. **Close the game.**
 2. Open **Terminal** (press Cmd + Space, type `Terminal`, press Enter).
@@ -284,7 +295,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/bdot89/OctoInstaller/main/in
 ```
 
 4. If it asks for your OctoWoW folder, **drag the folder with `WoW.exe` in it from Finder into the Terminal window** and press Enter. (It looks in your CrossOver and Whisky bottles by itself first. If macOS asks whether Terminal may look in a folder, allow it.)
-5. Press **Enter** to install or update what is ticked. Type `c` first if you only want to check.
+5. Tick what you want: arrow keys move, **Space** ticks, **Enter** goes on.
 6. Start the game through **`VanillaFixes.exe`**, never `WoW.exe`, or no DLL loads. If you do that already, change nothing.
    - **CrossOver:** open the game's bottle > **Run Command** > **Browse** to `VanillaFixes.exe` in the game folder > **Save Command as a Launcher**.
    - **Whisky:** open the bottle > **Run** > pick `VanillaFixes.exe` in the game folder.
