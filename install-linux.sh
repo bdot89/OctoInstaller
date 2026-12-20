@@ -1157,7 +1157,7 @@ mpq_has() { # file name
   done
   key=3283040112; seed=4008636142; n=0   # (the key of "(hash table)")
   while read -r -a row; do
-    for v in "${row[@]}"; do
+    for v in ${row[@]+"${row[@]}"}; do
       seed=$(((seed + cr[1024 + (key & 255)]) & mask)); v=$(((v ^ (key + seed)) & mask))
       key=$((((~key << 21) + 286331153) & mask | (key >> 11))); seed=$(((v + seed + (seed << 5) + 3) & mask))
       case $((n & 3)) in
