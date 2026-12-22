@@ -79,6 +79,7 @@ export HOME="$W/home" XDG_CONFIG_HOME="$W/home/.config"; mkdir -p "$HOME"
 game() { # a fresh pretend game, with the folder names spelled as some players have them
   G="$W/My Games/OctoWoW"; rm -rf "$G"; mkdir -p "$G/data" "$G/Interface/Addons/DmorphOcto/.git"
   echo x >"$G/WoW.exe"; echo server >"$G/data/patch-3.mpq"; printf 'nampower.dll\r\nDmorphHelper.dll\r\n' >"$G/dlls.txt"
+  printf 'dxvk.logLevel = none\r\nd3d9.textureMemory = 100\r\n' >"$G/DXVK.conf"
   cp "$W/old.mpq" "$G/data/patch-Z.MPQ"; cp "$W/other.mpq" "$G/data/patch-W.mpq"; echo hd >"$G/data/patch-A.mpq"
 }
 run() { local s=$1; shift; $BASHBIN "$W/$s.sh" "$@" "$G" >"$W/out" 2>&1 </dev/null; local r=$?; grep -nE 'unbound|syntax error|not found$|illegal|unknown primary|invalid option|integer expression|arithmetic' "$W/out" && r=99; return $r; }
@@ -98,7 +99,9 @@ bad=0; for f in "$G"/data/patch-Z-octo-*; do grep -q "$(sha "$f")" "$G/DMorph-pa
 [ "$(tr '\r\n' ' ,' <"$G/dlls.txt" | tr -d ' ')" = "nampower.dll,VanillaHelpers.dll,DmorphHelper.dll," ]; ok $? "dlls.txt: DmorphHelper right after VanillaHelpers"
 [ -f "$G/DmorphHelper_Archives.txt" ] && [ -f "$G/DmorphHelper_HD.txt" ] && [ -f "$G/VanillaHelpers.dll" ] && [ -f "$G/DmorphHelper.dll" ] && [ -f "$G/VanillaFixes.exe" ]; ok $? "everything the game needs to load them is in"
 [ -f "$G/Interface/Addons/DMorph_Ported/Art/a.tga" ] && [ ! -d "$G/Interface/AddOns/DMorph_Ported" -o "$(uname -s)" = Darwin ]; ok $? "the model list is in, in the folder as it is spelled"
-run packs --packs=installed; ok $? "second run"; grep -q "nothing to download" "$W/out"; ok $? "second run downloads nothing"
+[ "$(tr '\r\n' '+,' <"$G/DXVK.conf")" = "dxvk.logLevel = none+,d3d9.textureMemory = 0+," ] && [ ! -e "$G/dxvk.conf" -o "$(uname -s)" = Darwin ]; ok $? "dxvk.conf: the texture line is 0, the other line and the line ends stay"
+grep -q "textureMemory = 100" "$G/DXVK.conf.pfui-backup"; ok $? "the old dxvk.conf is kept"
+run packs --packs=installed; ok $? "second run"; ! grep -q "dxvk.conf" "$W/out"; ok $? "second run leaves dxvk.conf alone"; grep -q "nothing to download" "$W/out"; ok $? "second run downloads nothing"
 run packs --packs=armour-10; in_ armour-10 && in_ armourtex && ! in_ armour-1; ok $? "a pack brings what it needs, and only that"
 run packs --packs=nonsense; [ $? = 1 ] && grep -q "no DMorph pack called" "$W/out"; ok $? "an unknown name is said"
 
@@ -116,6 +119,20 @@ run new --packs=installed; ok $? "update"; grep -q newer "$G/data/patch-Z-octo-r
 run evil --packs=core; [ $? = 1 ] && [ ! -e "$W/evil.mpq" ] && [ ! -e "$W/My Games/evil.mpq" ]; ok $? "a list that names files outside Data is refused"
 run packs --remove-packs --yes; ok $? "remove all"
 ! ls "$G"/data/patch-Z-octo-* >/dev/null 2>&1 && [ ! -f "$G/DmorphHelper_Archives.txt" ] && [ -f "$G/data/patch-3.mpq" ] && [ -f "$G/data/patch-W.mpq" ] && [ -d "$G/Interface/Addons/DMorph_Ported" ]; ok $? "only DMorph's own files are gone"
+
+# dxvk.conf in the shapes players have it (the function by itself)
+{ sed -n '/^ci_child()/,/^}/p; /^DXVKFIX=/p; /^dxvk_conf()/,/^}/p' "$here/install-linux.sh"
+  echo 'say() { echo "$1: $2"; }; TMP=$1; GAME=$2; CHECK=$3; CHANGED=0; set -u; dxvk_conf; echo "changed $CHANGED"'; } >"$W/dxvk.sh"
+D="$W/dx vk"; mkdir "$D"; line="d3d9.textureMemory = 0"
+dx() { $BASHBIN "$W/dxvk.sh" "$W" "$D" "${1:-0}" >"$W/out" 2>&1; }
+dx 1; grep -q "would get" "$W/out" && [ -z "$(ls "$D")" ]; ok $? "dxvk.conf: check only says it"
+dx; [ "$(grep -v '^#' "$D/dxvk.conf")" = "$line" ] && [ ! -e "$D/dxvk.conf.pfui-backup" ]; ok $? "no dxvk.conf: made, with just that line"
+cp "$D/dxvk.conf" "$W/first"; dx; cmp -s "$D/dxvk.conf" "$W/first" && grep -q "changed 0" "$W/out"; ok $? "again: nothing changes"
+printf '# d3d9.textureMemory = 100\nd3d9.maxFrameRate = 60\n[Other.exe]\nd3d9.shaderModel = 1' >"$D/dxvk.conf"; dx
+[ "$(sed -n 2p "$D/dxvk.conf")" = "$line" ] && [ "$(sed -n '3,$p' "$D/dxvk.conf" | tr '\n' ,)" = "# d3d9.textureMemory = 100,d3d9.maxFrameRate = 60,[Other.exe],d3d9.shaderModel = 1," ]; ok $? "a new line goes above any [program] part, all else stays"
+printf '  d3d9.textureMemory=0  \n' >"$D/dxvk.conf"; cp "$D/dxvk.conf" "$W/first"; dx; cmp -s "$D/dxvk.conf" "$W/first"; ok $? "already 0, spelled another way: left alone"
+printf 'd3d9.textureMemory = 16\nd3d9.textureMemory = 200\n' >"$D/dxvk.conf"; dx; [ "$(sort -u "$D/dxvk.conf")" = "$line" ]; ok $? "in it twice: both 0"
+grep -q "maxFrameRate" "$D/dxvk.conf.pfui-backup"; ok $? "the first backup is never written over"
 
 # no unzip on this PC (a plain Ubuntu): python3 does it
 mkdir "$W/bin"; for t in awk basename bash cat chmod cmp cp curl cut date df dirname find grep head ls mkdir mv od ps python3 rm sed sha256sum shasum sleep sort stty tail tr uname wc perl env; do p=$(command -v $t) && ln -s "$p" "$W/bin/$t"; done

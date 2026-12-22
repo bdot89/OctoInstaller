@@ -98,6 +98,8 @@ The DLLs only load when the game starts **through VanillaFixes**. Starting `WoW.
 
 With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything white a few seconds after logging in, then crashes with **ERROR #132** inside `d3d9.dll`. The fix is one line in `dxvk.conf`: `d3d9.textureMemory = 0`. **The tool adds it for you** every time you press Install / update. It keeps your other dxvk.conf lines and saves the old file once as `dxvk.conf.pfui-backup`.
 
+**On Linux and Mac** the crash log may name `msvcrt.dll`, with `d3d9.dll` right under it. `install-linux.sh` (2.0.1) adds the same line each time you install or update. Still crashing on Steam? Put `DXVK_CONFIG="d3d9.textureMemory = 0" %command%` in the game's Launch Options.
+
 ## How to use the DLLs tab
 
 1. **Download** the zip from the [latest release](https://github.com/bdot89/OctoInstaller/releases/latest) and unzip it anywhere.

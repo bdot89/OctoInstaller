@@ -51,6 +51,7 @@ WHITE TEXTURES, THEN ERROR #132
   d3d9.textureMemory = 0. The tool adds it for you every time you press
   Install / update (your other lines are kept; the old file is saved once
   as dxvk.conf.pfui-backup).
+  On Linux and Mac, install-linux.sh adds the same line.
 
 HOW TO USE
   1. Close the game completely.

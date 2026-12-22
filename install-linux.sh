@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.0.0"
+VERSION="2.0.1"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -840,6 +840,40 @@ MARKSMPQ="patch-!.mpq"
 MARKSSHA="a5651211d20d69267223fa35332966da827f03147f461bfe9152a981c6695bea"
 MARKSOLD=""   # earlier shipped versions' hashes, space separated (replaced without asking)
 MARKSURL="https://raw.githubusercontent.com/bdot89/OctoInstaller/main/installer/RaidMarks.mpq"
+# (2.0.1, 22 Dec 2026, two crash logs from Linux: #132 reading from NULL under Wine's d3d9.dll, once from WoW 0x5A10A0
+# as on Windows) DXVK unmaps textures past d3d9.textureMemory (100 MB) and a remap can fail in a 32-bit game;
+# 0 never unmaps them. Set-DxvkConf in OctoInstaller.ps1 does the same, but only with a d3d9.dll in the game folder:
+# here DXVK is Wine's / Proton's own and reads dxvk.conf from the folder the game starts in. Without DXVK nothing
+# reads the file. Other lines are kept, the old file once as dxvk.conf.pfui-backup. A new line goes at the TOP: below
+# a "[some.exe]" line it would count for that program only.
+DXVKFIX="d3d9.textureMemory = 0"
+dxvk_conf() {
+  local conf new="$TMP/dxvk.conf" old=/dev/null
+  conf=$(ci_child "$GAME" dxvk.conf)
+  [ -f "$conf" ] && old=$conf
+  awk -v fix="$DXVKFIX" '
+    { cr = sub(/\r$/, "") ? "\r" : ""; if (NR == 1) eol = cr }
+    /^[ \t]*\[/ { section = 1 }
+    /^[ \t]*d3d9\.textureMemory[ \t]*=/ {
+      v = $0; sub(/^[^=]*=[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+      if (v != "0") $0 = fix
+      if (!section) found = 1
+    }
+    { line[NR] = $0 cr }
+    END {
+      if (!found) printf "# (Octo Installer) keep every texture mapped: stops the white textures + error #132 crash%s\n%s%s\n", eol, fix, eol
+      for (i = 1; i <= NR; i++) print line[i]
+    }' "$old" >"$new" && [ -s "$new" ] || { say warn "dxvk.conf: couldn't read it - left as it is."; return; }
+  cmp -s "$old" "$new" && return
+  if [ $CHECK = 1 ]; then say info "dxvk.conf: would get $DXVKFIX (stops the white textures + #132 crash)."; return; fi
+  if [ "$old" != /dev/null ] && [ ! -e "$conf.pfui-backup" ]; then
+    cp -p "$conf" "$conf.pfui-backup" || { say warn "dxvk.conf: couldn't back it up - left as it is."; return; }
+  fi
+  cat "$new" 2>/dev/null >"$conf" || { say warn "dxvk.conf: couldn't write it. Put this line in it yourself: $DXVKFIX"; return; }
+  say good "dxvk.conf: $DXVKFIX set - stops the white textures followed by error #132 that DXVK can cause."
+  CHANGED=$((CHANGED + 1))
+}
+
 raid_marks() {
   local here src data dst have
   here=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
@@ -1349,6 +1383,7 @@ if [ $FRESH = 1 ]; then
   if [ $CHECK = 1 ]; then say info "dlls.txt: none yet - would be made."; else say good "dlls.txt: none yet - making it."; fi
 fi
 [ $PACKPURGE = 1 ] || vanillafixes
+[ $PACKPURGE = 1 ] || dxvk_conf
 [ $WANT_DLLS = 1 ] && raid_marks
 for ((i = 0; i < N; i++)); do
   [ "${PICK[i]}" = 1 ] && [ "${D_KIND[i]}" != helper ] || continue
