@@ -129,6 +129,8 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 
 Using DMorph? Press **Tick all for DMorph** on the DLLs tab, then Install / update.
 
+OctoLauncher takes VanillaHelpers, nampower and UnitXP out of `dlls.txt` again while those mods are off in the launcher. The installer asks to switch them on there for you (close the launcher first).
+
 ## Optional extras (unticked)
 
 From the [Vanilla Addon Index](https://vanilla-addon-index.github.io/?type=dll)'s DLL list. When a DLL comes with an addon, the addon goes into `Interface\AddOns` too. First in the list: **DmorphHelper** (weapon glows, your own skin / face / hair for DmorphOcto), put in by DmorphOcto's own installer, only when DmorphOcto is in your AddOns folder. Above it, in blue: **your own DLLs** (see below).

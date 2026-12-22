@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.0.2"
+VERSION="2.0.3"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -1504,6 +1504,28 @@ if [ $CHECK = 0 ] && [ -f "$LIST" ]; then
   done
   cache="$GAME/$(basename "$LIST").cache"
   if [ -n "$body" ]; then printf '%s' "$body" >"$cache"; else rm -f "$cache"; fi
+fi
+
+# (2.0.3) OctoLauncher takes a line of its own mods out of dlls.txt again while that mod is off in the launcher (a new
+# launcher has them all off): say so. Only for the launcher that plays this game folder.
+launcher_off() { # -> the mods that are off here, "a, b"
+  local f t dir m off=""
+  for f in "${XDG_CONFIG_HOME:-$HOME/.config}"/octo-launcher*/settings.json "$HOME/Library/Application Support"/octo-launcher*/settings.json; do
+    [ -f "$f" ] || continue
+    t=$(tr -d '\r\n' <"$f")
+    dir=$(printf '%s' "$t" | sed -n 's/.*"clientDir"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+    [ -n "$dir" ] && [ "${dir%/}" = "${GAME%/}" ] || continue
+    t=$(printf '%s' "$t" | sed 's/.*"mods"[[:space:]]*:[[:space:]]*{//')
+    for m in vanillaFixes:VfPatcher.dll vanillaHelpers:VanillaHelpers.dll nampower:nampower.dll unitXp:UnitXP_SP3.dll; do
+      [ "${m%%:*}" = vanillaFixes ] || listed "${m#*:}" || continue
+      printf '%s' "$t" | grep -qE "\"${m%%:*}\"[[:space:]]*:[[:space:]]*\{[^{}]*\"enabled\"[[:space:]]*:[[:space:]]*false" && off="$off${off:+, }${m%%:*}"
+    done
+  done
+  printf '%s' "$off"
+}
+if [ $CHECK = 0 ] && [ -f "$LIST" ]; then
+  loff=$(launcher_off)
+  [ -n "$loff" ] && say bad "OctoLauncher has these mods switched off: $loff. While they are off it takes them out of dlls.txt again when you press Play. In OctoLauncher open Mods, switch them on and press Apply."
 fi
 
 # pfUI Octo itself

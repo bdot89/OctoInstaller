@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.5.2"
+$VERSION = "3.5.3"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -724,6 +724,57 @@ function New-DllList([string]$game) {
   [void]$lines.Add("# DLLs VanillaFixes loads (made by the Octo Installer; OctoLauncher adds its own mods here too)")
   foreach ($f in $LAUNCHERDLLS) { if (Test-Path (Join-Path $game $f)) { [void]$lines.Add($f) } }
   return ,$lines
+}
+
+# (3.5.3, 22 Dec 2026: "why is octo installer not putting it in") It did. OctoLauncher takes a line of ITS OWN mods out of
+# dlls.txt again when that mod is off in the launcher (when it opens, and on Play), and a new launcher has them all off.
+# So: look in its settings, and with your yes switch those mods on there.
+$LAUNCHERMODS = [ordered]@{ "vanillafixes" = "vanillaFixes"; "vanillahelpers.dll" = "vanillaHelpers"; "nampower.dll" = "nampower"; "unitxp_sp3.dll" = "unitXp" }
+$LAUNCHERSETTINGS = @((Join-Path $env:APPDATA "octo-launcher\settings.json"), (Join-Path $env:APPDATA "octo-launcher-ptr\settings.json"))
+# The launcher mods that are off for this game folder, of the DLL files named: @{ File = settings.json; Mods = ids }, or nothing.
+function Get-LauncherOff([string]$game, [string[]]$files) {
+  $want = @($LAUNCHERMODS.Keys | Where-Object { $_ -eq "vanillafixes" -or $files -contains $_ } | ForEach-Object { $LAUNCHERMODS[$_] })
+  if ($want.Count -lt 2) { return }   # none of the launcher's own DLLs picked
+  $here = [IO.Path]::GetFullPath($game).TrimEnd("\")
+  foreach ($f in $LAUNCHERSETTINGS) {
+    try {
+      if (-not (Test-Path -LiteralPath $f)) { continue }
+      $j = [IO.File]::ReadAllText($f) | ConvertFrom-Json
+      if (-not $j.clientDir -or [IO.Path]::GetFullPath([string]$j.clientDir).TrimEnd("\") -ine $here) { continue }
+      $off = @($want | Where-Object { $j.mods.$_ -and $j.mods.$_.enabled -eq $false })
+      if ($off.Count) { [pscustomobject]@{ File = $f; Mods = $off } }
+    } catch { }
+  }
+}
+function Test-LauncherRunning { return @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -like "OctoLauncher*" }).Count -gt 0 }
+# Switches those mods on: only their "enabled" word changes, the old file is kept beside it. The launcher must be closed
+# (it writes its settings from memory).
+function Set-LauncherOn($off) {
+  $t = [IO.File]::ReadAllText($off.File)
+  $at = $t.IndexOf('"mods"')
+  if ($at -lt 0) { throw "the launcher's settings look different than expected" }
+  foreach ($m in $off.Mods) {
+    $x = (New-Object Text.RegularExpressions.Regex('"' + $m + '"\s*:\s*\{[^{}]*?"enabled"\s*:\s*(false)')).Match($t, $at)
+    if (-not $x.Success) { throw "the launcher's settings look different than expected" }
+    $t = $t.Substring(0, $x.Groups[1].Index) + "true" + $t.Substring($x.Groups[1].Index + 5)
+  }
+  $j = $t | ConvertFrom-Json
+  foreach ($m in $off.Mods) { if ($j.mods.$m.enabled -ne $true) { throw "the launcher's settings look different than expected" } }
+  Copy-Item -LiteralPath $off.File ($off.File + ".octoinstaller-backup") -Force
+  [IO.File]::WriteAllText($off.File, $t, (New-Object Text.UTF8Encoding($false)))
+}
+# After an install. $ask: a block that gets the question and answers $true / $false; none = only say it.
+function Resolve-Launcher([string]$game, [string[]]$files, $say, $ask) {
+  foreach ($off in @(Get-LauncherOff $game $files)) {
+    $names = $off.Mods -join ", "
+    $how = "In OctoLauncher open Mods, switch on {0} and press Apply." -f $names
+    $why = "OctoLauncher has these mods switched off: {0}. While they are off it takes them out of dlls.txt again when you press Play." -f $names
+    if (-not $ask -or -not (& $ask ($why + "`n`nSwitch them on in OctoLauncher now?"))) { & $say ($why + " " + $how) "bad"; continue }
+    if (Test-LauncherRunning) { [void](& $ask "OctoLauncher is still open. Close it completely (also its icon next to the clock), then press Yes.") }
+    if (Test-LauncherRunning) { & $say ("OctoLauncher is still open, so nothing was switched on. " + $how) "bad"; continue }
+    try { Set-LauncherOn $off; & $say ("Switched on in OctoLauncher: {0}. It now keeps them in dlls.txt." -f $names) "good" }
+    catch { & $say ("Could not switch them on ({0}). {1}" -f $_.Exception.Message, $how) "bad" }
+  }
 }
 
 # VanillaFixes asks you to confirm whenever the list of DLLs changes. OctoLauncher writes dlls.txt.cache
@@ -2247,7 +2298,7 @@ if ($PackCmd) {
           if (-not $due.Count) { Write-Host "No pack updates due." }
           foreach ($d in $due) { Write-Host ("{0,-26} {1,-20} {2,7:0} MB" -f $d.id, $d.name, ($d.size / 1MB)) }
         }
-        elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost) }
+        elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost); Resolve-Launcher $g @("vanillahelpers.dll") $sayHost $null }
         elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
         elseif ($parts[0] -eq "hd") { if (Test-GameRunning $g) { throw "Close the game first." }; Sync-HdPatches $g $man $sayHost; $h = Get-HdState $g $man; Write-Host ("HD patches found: {0}; other versions: {1}; merged tables: {2}" -f ($h.found -join ","), ($h.other -join ","), (Test-Path -LiteralPath (Join-Path $g "Data\patch-Z-zzhd.mpq"))) }
         else { throw "unknown -PackCmd" }
@@ -2834,6 +2885,7 @@ $pkInstall.Add_Click({
     if ($r -eq "Yes") { Remove-Packs $g $script:packMan @($off | ForEach-Object { $_.id }) ${function:Say} }
     $msg = Install-Packs $g $script:packMan $ids $pkOld.Checked ${function:Say}
     Say "" ""; Say $msg "good"
+    Resolve-Launcher $g @("vanillahelpers.dll") ${function:Say} ${function:Ask-Launcher}
   } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
   finally { Set-Busy $false; Show-Packs $false }
 })
@@ -2981,6 +3033,7 @@ $winBtn.Add_Click({
   } finally { Set-Busy $false }
 })
 
+function Ask-Launcher([string]$q) { return [Windows.Forms.MessageBox]::Show($form, $q, "OctoLauncher", "YesNo", "Question") -eq "Yes" }
 function Say([string]$text, [string]$kind) {
   $c = switch ($kind) { "good" { $green } "warn" { $gold } "bad" { $red } "info" { $accent } "dim" { $dim } default { $fg } }
   $log.SelectionStart = $log.TextLength
@@ -3136,6 +3189,7 @@ function Run([bool]$check) {
     $msg = Invoke-Install $g $picked $check ${function:Say}
     Say "" ""
     Say $msg $(if ($check) { "info" } else { "good" })
+    Resolve-Launcher $g @($picked | Where-Object { $_.File } | ForEach-Object { $_.File.ToLower() }) ${function:Say} $(if ($check) { $null } else { ${function:Ask-Launcher} })
     try { Set-Content -Path $memo -Value $g } catch { }
   } catch {
     Say ("Not done: " + $_.Exception.Message) "bad"
