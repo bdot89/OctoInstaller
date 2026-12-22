@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.4.0"
+$VERSION = "3.5.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -45,13 +45,15 @@ $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 #   Repo + Tag (+ Api / Site when not GitHub)  that release: the DLL itself, or a .zip holding it
 #   Archive                              a repository download (.zip, of one commit) holding the DLL
 #   Url (+ Tag = a label)                the DLL itself, from a plain link (to one commit)
+#   Local (+ Tag = a label)              the DLL itself, beside this script (our own)
 # Ours = used by our addons (first list, ticked; Used = which ones); Helper = a DLL
 # one of our addons brings with its own installer (Source, Script inside it).
 # Addon = the addon (its .toc name) that comes in the download, or from AddonZip (one commit's
 # download; AddonSha256 = the zip's SHA-256 when it is a plain file, not made on the fly).
 # Extras = files beside the DLL (Path in the game folder; Url when not in the
 # download; Keep = never replaced once there; Sha256 = the file's, for programs and
-# downloaded files). Warn = shown in gold. Page = its page.
+# downloaded files; Inside = the file inside a .tar.gz, whose own SHA-256 is PackSha256; Must = the DLL is no use
+# without it). Warn = shown in gold. Page = its page.
 # (pins checked 25 Nov 2026: our five are the same tags and hashes as pfUI Octo's tools\install_dlls.ps1, the DLLs in
 # the game here byte for byte; the extras are each one's release that day - AuctionQueryThrottle, Interact and
 # VanillaFixes are also the files in the game here)
@@ -89,6 +91,17 @@ $DLLS = @(
      Sha256 = "29FB2573C899AC378A41FF52CD652AB26494D7911CE5C524EA1F49273F492E76"
      Used = "optional for pfUI Octo, OctoBG"
      About = "Optional. World markers, minimap icons, a transmog fix, a bigger cursor and more." },
+  # (3.5.0, 22 Dec 2026, user: "could we keep both options on table for people and let them choose ingame") our own
+  # small DLL (source ~/tools/OctoGfx) + DXVK 3.2 from its makers' release, in <game>\dxvk3. The game's own d3d9.dll is
+  # never touched and stays the one in use until New is picked in pfUI Octo.
+  @{ Name = "Graphics choice"; Local = "OctoGfx.dll"; File = "OctoGfx.dll"; Ours = $true; Tag = "1 + DXVK 3.2"
+     Sha256 = "2120B0B7E4942F1A017DB09DD82EB177E58BF3D6009C72CBCC95B7A8893D9D7D"
+     Extras = @(@{ Path = "dxvk3\d3d9.dll"; Url = "https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz"; Must = $true
+                   PackSha256 = "17449ED21602377971289EB2984750699825AC1BAC3BBFA2426B2BBA0F355692"; Inside = "dxvk-3.2/x32/d3d9.dll"
+                   Sha256 = "6DB168CD45C664E8143D69936F5F70BBB7E1F51E806537E1B95F21843BF2EDFB" })
+     Page = "https://github.com/doitsujin/dxvk/releases"
+     Used = "pfUI Octo"
+     About = "Pick the graphics version in game (pfUI Octo: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). A start that fails goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
   # ---- optional extras: DmorphHelper first (2.0.0, moved out of ours), then the Vanilla Addon Index's DLL list ----
   @{ Name = "DmorphHelper"; File = "DmorphHelper.dll"; Helper = "DmorphOcto"; Source = "helper\DmorphHelper.dll"; Script = "tools\install_helper.ps1"
      Used = "DmorphOcto"; From = "bdot89, with DmorphOcto"; Page = "https://github.com/bdot89/DmorphOcto"
@@ -401,11 +414,18 @@ function Install-Extras($d, [string]$from, [string]$game, [string]$temp, [string
   foreach ($x in $d.Extras) {
     $dst = Join-Path $game $x.Path
     if ($x.Keep -and (Test-Path $dst)) { continue }
+    if ($x.Inside -and (Test-Pin $dst $x.Sha256)) { continue }   # (3.5.0) there already: not 19 MB again
+    if ($x.Inside -and $check) { & $say ("{0}: would be {1}." -f $x.Path, $(if (Test-Path $dst) { "updated" } else { "put in the game folder" })) "info"; $did = $true; continue }
     $src = $null
     if ($x.Url) {
       $src = Join-Path $temp ([IO.Path]::GetFileName($x.Path))
-      try { Save-Url $x.Url $src 120 }
-      catch { & $say ("{0}: couldn't get {1} - {2}" -f $d.Name, $x.Path, (Get-Why $_)) "warn"; continue }
+      try {
+        if ($x.Inside) { Get-Packed $x $src $temp $say } else { Save-Url $x.Url $src 120 }
+      } catch {
+        if ($_.Exception.Message -like "REFUSED*") { $script:refused++ }
+        if ($x.Must) { $script:mustMissing = $true }
+        & $say ("{0}: couldn't get {1} - {2}" -f $d.Name, $x.Path, (Get-Why $_)) "warn"; continue
+      }
       if ($x.Text -and -not ([IO.File]::ReadAllText($src).Contains($x.Text))) {
         & $say ("{0}: the {1} download isn't what it should be - left out." -f $d.Name, $x.Path) "warn"; continue
       }
@@ -416,7 +436,7 @@ function Install-Extras($d, [string]$from, [string]$game, [string]$temp, [string
     if (-not $src) { & $say ("{0}: the download has no {1} - left as it is." -f $d.Name, $x.Path) "warn"; continue }
     # (1.5.0) programs and downloaded files: only the tested one
     if (($x.Sha256 -or $x.Url) -and -not (Test-Pin $src $x.Sha256)) {
-      $script:refused++; & $say ("{0}: {1} REFUSED - not the tested file (SHA-256 {2}, expected {3}). Left as it is." -f $d.Name, $x.Path, (Get-Sha $src), $x.Sha256) "bad"; continue
+      $script:refused++; & $say ("{0}: {1} REFUSED - not the tested file (SHA-256 {2}, expected {3}). Left as it is." -f $d.Name, $x.Path, (Get-Sha $src), $x.Sha256) "bad"; if ($x.Must) { $script:mustMissing = $true }; continue
     }
     $was = Test-Path $dst
     if ($was -and ((Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash)) { continue }
@@ -436,6 +456,21 @@ function Install-Extras($d, [string]$from, [string]$game, [string]$temp, [string
   return $did
 }
 
+# (3.5.0) one file out of a .tar.gz download, with the tar.exe Windows 10 and 11 bring
+function Get-Packed($x, [string]$to, [string]$temp, $say) {
+  $tar = Join-Path $env:SystemRoot "System32\tar.exe"
+  if (-not (Test-Path $tar)) { throw "this Windows has no tar.exe to unpack it (Windows 10 version 1803 or newer has)" }
+  $pack = Join-Path $temp "download.tar.gz"
+  $dir = Join-Path $temp ("unpacked-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
+  Save-Url $x.Url $pack 120 $say ([IO.Path]::GetFileName($x.Url))
+  if (-not (Test-Pin $pack $x.PackSha256)) { throw ("REFUSED - not the expected file (SHA-256 {0}, expected {1})." -f (Get-Sha $pack), $x.PackSha256) }
+  New-Item -ItemType Directory -Path $dir | Out-Null
+  & $tar -xf $pack -C $dir $x.Inside
+  $f = Join-Path $dir ($x.Inside -replace '/', '\')
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $f)) { throw "it could not be unpacked" }
+  Copy-Item $f $to -Force
+}
+
 # install / update one DLL; $say writes a line to the log -> "changed" / "same" / "kept" / "skipped"
 function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [string]$temp, [string]$stamp, [bool]$check, $say) {
   $name, $file = $d.Name, $d.File
@@ -446,7 +481,13 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   $byVersion = $true   # the release's number is the DLL's (not for repository downloads / plain links)
   $inside = $true
   $tag = ""; $hostSha = ""
-  if ($d.Url) {
+  $script:mustMissing = $false
+  if ($d.Local) {
+    $tag, $byVersion = $d.Tag, $false
+    $src = Join-Path $PSScriptRoot $d.Local
+    if (-not (Test-Path $src)) { & $say ("{0}: {1} is not next to the installer - skipped. Download the Octo Installer again (your antivirus may have taken it)." -f $name, $d.Local) "warn"; return "skipped" }
+    Copy-Item $src $got -Force
+  } elseif ($d.Url) {
     $tag, $byVersion = $d.Tag, $false
     try { Save-Url $d.Url $got 120 }
     catch { & $say ("{0}: skipped - {1}" -f $name, (Get-Why $_)) "warn"; return "skipped" }
@@ -493,7 +534,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   $script:gotSha = Get-Sha $got
   if ($d.Own) {
     if ($d.Sha256 -ne $script:gotSha) { & $say ("{0}: SHA-256 {1}{2} - your own link, not checked by us." -f $label, $script:gotSha, $(if ($d.Sha256) { " (a new file since last time)" } else { "" })) "dim" }
-  } elseif ($d.Url -or $d.Archive) {
+  } elseif ($d.Url -or $d.Archive -or $d.Local) {
     # plain links and repository downloads are one commit: still only the tested file
     if (-not (Test-Pin $got $d.Sha256)) {
       $script:refused++; & $say ("{0}: REFUSED - the download is not the tested file (SHA-256 {1}, expected {2}). Left as it is." -f $label, (Get-Sha $got), $d.Sha256) "bad"
@@ -569,6 +610,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
   if ($d.Extras) {
     $r = @(Install-Extras $d $pkg $game $temp $stamp $check $say)
     if ($r.Count -gt 0 -and $r[$r.Count - 1] -eq $true) { $result = "changed" }
+    if ($script:mustMissing) { return "skipped" }
   }
   if ($d.Remind -and -not $check) {
     $rf = Join-Path $game $d.Remind.File
@@ -777,8 +819,8 @@ function New-PlayShortcut([string]$game, [bool]$check, $say) {
 # Only when DXVK's d3d9.dll is in the game folder; other lines in dxvk.conf are kept; backup once as .pfui-backup.
 $DXVKFIX = "d3d9.textureMemory = 0"
 function Set-DxvkConf([string]$game, [bool]$check, $say) {
-  $dll = Join-Path $game "d3d9.dll"
-  if (-not (Test-Path $dll)) { return $false }
+  # (3.5.0: the second DXVK, dxvk3\d3d9.dll, reads the same file)
+  if (-not (Test-Path (Join-Path $game "d3d9.dll")) -and -not (Test-Path (Join-Path $game "dxvk3\d3d9.dll"))) { return $false }
   $conf = Join-Path $game "dxvk.conf"
   $lines = New-Object System.Collections.ArrayList
   if (Test-Path $conf) { foreach ($l in [IO.File]::ReadAllLines($conf)) { [void]$lines.Add($l) } }
@@ -1134,8 +1176,6 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
   $later = New-Object System.Collections.ArrayList
   try {
     if (@(Install-VanillaFixes $game $temp $check $say)[-1] -eq $true) { $changed++ }
-    try { if (@(Set-DxvkConf $game $check $say)[-1] -eq $true) { $changed++ } }
-    catch { & $say ("Could not change dxvk.conf: {0}" -f $_.Exception.Message) "dim" }
     try { if (@(Install-RaidMarks $game $check $say)[-1] -eq $true) { $changed++ } }
     catch { & $say ("Could not put the raid marks in: {0}" -f $_.Exception.Message) "dim" }
     $ownChanged = $false
@@ -1155,6 +1195,9 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
       }
     }
     if ($ownChanged) { try { Save-OwnDlls $game } catch { } }
+    # (after the downloads: the graphics choice may just have put a DXVK in)
+    try { if (@(Set-DxvkConf $game $check $say)[-1] -eq $true) { $changed++ } }
+    catch { & $say ("Could not change dxvk.conf: {0}" -f $_.Exception.Message) "dim" }
     # (DucielPerf) the DLLs a picked one replaces leave dlls.txt (the files stay, so putting a line back undoes it)
     foreach ($d in @($picked | Where-Object { $_.Replaces })) {
       $gone = @($d.Replaces | ForEach-Object { $_.ToLower() })
@@ -2447,7 +2490,7 @@ function New-DllItem($d, $v) {
   $tip = $about
   if ($d.Warn) { $tip = "Careful: " + $d.Warn + "`n" + $tip }
   if ($d.Used) { $tip += "`nUsed by: " + $d.Used }
-  if ($d.Tag -and -not $d.Own) { $tip += $(if ($d.Url -or $d.Archive) { "`nInstalls: " + $d.Tag + " (the tested file, checked by its SHA-256)" } else { "`nInstalls: its newest release, each time (tested: " + $d.Tag + ")" }) }
+  if ($d.Tag -and -not $d.Own) { $tip += $(if ($d.Url -or $d.Archive -or $d.Local) { "`nInstalls: " + $d.Tag + " (the tested file, checked by its SHA-256)" } else { "`nInstalls: its newest release, each time (tested: " + $d.Tag + ")" }) }
   if ($d.Own) {
     $tip += $(if ($d.Type -eq "release") { "`nInstalls: " + $(if ($d.FixedTag) { "release " + $d.FixedTag } else { "its newest release, each time" }) } else { "`nInstalls: what the link holds, each time" })
     $tip += "`nNot checked by us - you added this link." + $(if ($d.Installed) { " Last put in: " + $d.Installed + "." } else { "" })

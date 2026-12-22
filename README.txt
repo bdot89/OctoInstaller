@@ -75,6 +75,7 @@ FOR OUR ADDONS (ticked to start with)
   SuperWoW      unit GUIDs, cast events, focus, mouseover casting
   nampower      faster spell casting and spell events for add-ons
   UnitXP_SP3    distances, line of sight, camera and targeting options
+  Graphics choice  pick Standard or New (DXVK 3.2) in pfUI Octo's Performance page
   WeirdUtils    world markers, minimap icons, transmog fix, bigger cursor and more
   DmorphHelper  weapon glows, your own skin / face / hair and more in DmorphOcto.
                 It comes with DmorphOcto and is put in by DmorphOcto's own
