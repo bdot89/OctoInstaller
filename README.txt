@@ -72,6 +72,7 @@ FOR OUR ADDONS (ticked to start with)
                 on the ground) and the speed DLL for OctoWoW. Takes over
                 WeirdUtils, world markers, transmog fix, Interact, PerfBoost.
   ClassicAPI   newer game functions for add-ons (auras, casts, items, loot, combat log)
+  VanillaHelpers  what DMorph morphs with; DMorph crashes or does nothing without it
   SuperWoW      unit GUIDs, cast events, focus, mouseover casting
   nampower      faster spell casting and spell events for add-ons
   UnitXP_SP3    distances, line of sight, camera and targeting options

@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.5.1"
+$VERSION = "3.5.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -68,16 +68,21 @@ $DLLS = @(
      Replaces = @("weirdutils.dll", "weirdutils_octo.dll", "weirdutils_noperf.dll", "dll\weirdutils.dll", "worldmarkers.dll", "dll\worldmarkers.dll", "transmogfix.dll", "interact.dll", "dll\interact.dll", "perf_boost.dll")
      Used = "BigWigs (goes hand in hand with it), pfUI Octo"
      About = "Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground (fire, cones, bombs) - without it BigWigs draws nothing. And the speed DLL for OctoWoW: loading screens in about a second, no freezes when panels open, faster add-ons and nameplates, no memory clean-up stops in fights, crash fixes (pfUI Octo: Settings > Performance > DucielPerf). It takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave dlls.txt)." },
-  @{ Name = "ClassicAPI"; Repo = "brues-code/ClassicAPI"; File = "ClassicAPI.dll"; Ours = $true; Tag = "v1.25.2"
+  @{ Name = "ClassicAPI"; Repo = "brues-code/ClassicAPI"; File = "ClassicAPI.dll"; Ours = $true; DMorph = $true; Tag = "v1.25.2"
      Sha256 = "99DA2CFEE71267AA9604DC4F001AFE6D265FCE7D9E3570E13B006EE6BFD90E58"
      Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras"
      About = "Newer game functions for add-ons: auras, casts, items, loot, the combat log." },
+  # (3.5.2, 22 Dec 2026: it was only ever OctoLauncher's to put in; a player without it in dlls.txt crashed with DMorph)
+  @{ Name = "VanillaHelpers"; Repo = "isfir/VanillaHelpers"; File = "VanillaHelpers.dll"; Ours = $true; DMorph = $true; Tag = "v1.1.2"
+     Sha256 = "1E74DDF6484C23482550D5F9E5F9D291085C4AC538D3B3ED9D87155521841196"
+     Used = "DmorphOcto (can't work without it)"
+     About = "Does DMorph's morphing and stops clothes that don't fit the skin from crashing the game. Also bigger textures and minimap marks." },
   # (its release tag is "Release"; the release's name says 2.2)
-  @{ Name = "SuperWoW"; Repo = "balakethelock/SuperWoW"; File = "SuperWoWhook.dll"; Ours = $true; Tag = "Release"
+  @{ Name = "SuperWoW"; Repo = "balakethelock/SuperWoW"; File = "SuperWoWhook.dll"; Ours = $true; DMorph = $true; Tag = "Release"
      Sha256 = "BD214B32C878649E94CE654835946BD05E0CE7710E8F01BAE10D8AB50A89351D"
      Used = "nearly all: pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, OctoKicks, KillShot, OctoOmniCC, UpsiAuras, HoryRogue, shootyepgp"
      About = "Unit GUIDs, cast events, focus and mouseover casting." },
-  @{ Name = "nampower"; Repo = "brues-code/nampower"; File = "nampower.dll"; Ours = $true; Tag = "v5.0.1"
+  @{ Name = "nampower"; Repo = "brues-code/nampower"; File = "nampower.dll"; Ours = $true; DMorph = $true; Tag = "v5.0.1"
      Sha256 = "50780282435B908385BABEBFC1721D692B32287C3ED6DFFF8E16725E5D1A8E79"
      Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue"
      About = "Faster spell casting (less delay between casts) and spell events for add-ons." },
@@ -103,7 +108,7 @@ $DLLS = @(
      Used = "pfUI Octo"
      About = "Pick the graphics version in game (pfUI Octo: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). If New fails to start twice in a row, the game goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
   # ---- optional extras: DmorphHelper first (2.0.0, moved out of ours), then the Vanilla Addon Index's DLL list ----
-  @{ Name = "DmorphHelper"; File = "DmorphHelper.dll"; Helper = "DmorphOcto"; Source = "helper\DmorphHelper.dll"; Script = "tools\install_helper.ps1"
+  @{ Name = "DmorphHelper"; File = "DmorphHelper.dll"; DMorph = $true; Helper = "DmorphOcto"; Source = "helper\DmorphHelper.dll"; Script = "tools\install_helper.ps1"
      Used = "DmorphOcto"; From = "bdot89, with DmorphOcto"; Page = "https://github.com/bdot89/DmorphOcto"
      About = "For DmorphOcto: weapon glows, your own skin / face / hair, sizes and more. Comes with DmorphOcto and is put in by its own installer." },
   # (unticked unless you tick it, as in pfUI Octo's installer: it changes how often the game may search the auction house)
@@ -1775,6 +1780,36 @@ $PACKSWITCH = "DmorphHelper_Archives.txt"
 # DmorphOcto's own tools\install_helper.ps1 always wrote it; the installer never did. Written on every pack install
 # and whenever the window opens with packs in Data.
 $PACKHD = "DmorphHelper_HD.txt"
+# (3.5.2, 22 Dec 2026: #132 at 00477FE8 some seconds after every login) The HD skin needs EVERY painted texture at double
+# size, the game's own clothes too, and those copies are in "items" (Armour pieces). A race pack without it, or a
+# download that stopped before it, left the HD skin on with normal-size clothes = the painter reads past the picture.
+# So: these three always go in, first, and both switch files are there only while all three are. Without them the game
+# loads no pack at all and keeps its normal skin, which is safe.
+$PACKBASE = @("core", "shared", "items")
+$VHURL = "https://github.com/isfir/VanillaHelpers/releases/download/v1.1.2/VanillaHelpers.dll"   # (as install-linux.sh)
+$VHSHA = "1E74DDF6484C23482550D5F9E5F9D291085C4AC538D3B3ED9D87155521841196"; $VHSIZE = 254976
+function Test-PackBase([string]$game, $man) {
+  $data = Join-Path $game "Data"
+  foreach ($id in $PACKBASE) {
+    $names = @()
+    if ($man) { $names = @($man.packs | Where-Object { $_.id -eq $id } | ForEach-Object { $_.files } | ForEach-Object { $_.name } | Where-Object { $_ -match ("^patch-Z-octo-{0}(-\d+)?\.mpq$" -f $id) }) }
+    if ($names.Count) { foreach ($n in $names) { if (-not (Test-Path -LiteralPath (Join-Path $data $n))) { return $false } } }
+    elseif (-not @(Get-ChildItem -LiteralPath $data -File -Filter ("patch-Z-octo-{0}*.mpq" -f $id) -ErrorAction SilentlyContinue).Count) { return $false }
+  }
+  return $true
+}
+# Both switch files on when the three base packs are in, else both off. $man may be $null (no internet yet).
+function Sync-PackSwitches([string]$game, $man, $say) {
+  $sw = Join-Path $game $PACKSWITCH
+  if (Test-PackBase $game $man) {
+    if (-not (Test-Path -LiteralPath $sw)) { Set-Content -LiteralPath $sw -Value "DMorph packs: lets the game load Data\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." -Encoding ASCII }
+    Set-PackHD $game $say
+    return
+  }
+  $on = (Test-Path -LiteralPath $sw) -or (Test-Path -LiteralPath (Join-Path $game $PACKHD))
+  Remove-Item -LiteralPath $sw, (Join-Path $game $PACKHD) -Force -ErrorAction SilentlyContinue
+  if ($on -and $say) { & $say "DMorph packs are switched off until Core, Shared and Armour pieces are all in (the game would crash without them)." "warn" }
+}
 function Set-PackHD([string]$game, $say) {
   $p = Join-Path $game $PACKHD
   if (Test-Path -LiteralPath $p) { return }
@@ -1883,19 +1918,19 @@ function Find-OldDmorphPatches([string]$game) {
     $_.Name -match '^patch.*\.mpq$' -and $_.Name -notlike 'patch-Z-octo-*' -and $(try { [Octo.MpqLook]::Has($_.FullName, $PACKMARKER) } catch { $false })
   })
 }
-# The ticked packs plus what they need (core and shared always).
+# The ticked packs plus what they need (core, shared and items always, and first: see $PACKBASE).
 function Resolve-Packs($man, [string[]]$ids) {
   $byId = @{}; foreach ($p in $man.packs) { $byId[$p.id] = $p }
   $want = New-Object System.Collections.Generic.List[string]
   $todo = New-Object System.Collections.Generic.Queue[string]
-  foreach ($i in @("core", "shared") + $ids) { if ($byId.ContainsKey($i)) { $todo.Enqueue($i) } }
+  foreach ($i in $PACKBASE + $ids) { if ($byId.ContainsKey($i)) { $todo.Enqueue($i) } }
   while ($todo.Count) {
     $i = $todo.Dequeue()
     if ($want.Contains($i)) { continue }
     $want.Add($i)
     foreach ($n in @($byId[$i].needs)) { if ($n -and $byId.ContainsKey($n)) { $todo.Enqueue($n) } }
   }
-  return @($man.packs | Where-Object { $want.Contains($_.id) })
+  return @(@($man.packs | Where-Object { $PACKBASE -contains $_.id }) + @($man.packs | Where-Object { $want.Contains($_.id) -and $PACKBASE -notcontains $_.id }))
 }
 # One file from the bucket into $dest: resumes a .part left by a broken download, checks the SHA-256.
 function Get-PackFile([string]$url, [string]$dest, [long]$size, [string]$sha, $say, [string]$label) {
@@ -1961,17 +1996,30 @@ function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
     Move-Item -LiteralPath $tmp -Destination $dll -Force
     & $say $(if ($had) { "DmorphHelper: updated to the newest (the old one is in DLL-backups)." } else { "DmorphHelper: in (it lets the game load the packs)." }) "good"
   }
+  # (3.5.2, 22 Dec 2026: a player whose dlls.txt held DmorphHelper alone crashed at 00477FE8 after every login)
+  # VanillaHelpers too, in the folder AND the list: morphs need it, and its paint hooks skip a picture that doesn't fit.
+  $vh = Join-Path $game "VanillaHelpers.dll"
+  if (-not (Test-Path -LiteralPath $vh)) {
+    Get-PackFile $VHURL $vh $VHSIZE $VHSHA $say "VanillaHelpers"
+    & $say "VanillaHelpers: in (DMorph needs it)." "good"
+  }
   $list = Join-Path $game "dlls.txt"
   $lines = @(); if (Test-Path -LiteralPath $list) { $lines = @(Get-Content -LiteralPath $list) }
-  if (-not @($lines | Where-Object { $_.Trim() -ieq "DmorphHelper.dll" }).Count) {
-    $out = New-Object System.Collections.Generic.List[string]; $put = $false
-    foreach ($l in $lines) { $out.Add($l); if (-not $put -and $l.Trim() -ieq "VanillaHelpers.dll") { $out.Add("DmorphHelper.dll"); $put = $true } }
-    if (-not $put) { $out.Add("DmorphHelper.dll") }
+  $hasVh = @($lines | Where-Object { $_.Trim() -ieq "VanillaHelpers.dll" }).Count -gt 0
+  $hasDh = @($lines | Where-Object { $_.Trim() -ieq "DmorphHelper.dll" }).Count -gt 0
+  if (-not ($hasVh -and $hasDh)) {
+    $out = New-Object System.Collections.Generic.List[string]
+    foreach ($l in $lines) {
+      $n = $l.Trim()
+      if (-not $hasVh -and $n -ieq "DmorphHelper.dll") { $out.Add("VanillaHelpers.dll") }
+      $out.Add($l)
+      if (-not $hasDh -and $n -ieq "VanillaHelpers.dll") { $out.Add("DmorphHelper.dll"); $hasDh = $true }
+    }
+    if (-not $hasVh -and -not $hasDh) { $out.Add("VanillaHelpers.dll"); $out.Add("DmorphHelper.dll") }
     Set-Content -LiteralPath $list -Value $out -Encoding ASCII
-    & $say "DmorphHelper: added to dlls.txt." "good"
+    & $say "VanillaHelpers and DmorphHelper: in dlls.txt." "good"
   }
-  Set-Content -LiteralPath (Join-Path $game $PACKSWITCH) -Value "DMorph packs: lets the game load Data\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." -Encoding ASCII
-  Set-PackHD $game $say
+  Sync-PackSwitches $game $man $say
 }
 function Install-PackAddon([string]$game, $man, [string]$stamp, $say) {
   $x = @($man.extras | Where-Object { $_.id -eq "addon" })[0]
@@ -2033,6 +2081,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
     }
     Save-PackState $game $state
     & $say ("{0}: in." -f $p.name) "good"
+    if ($PACKBASE -contains $p.id) { Sync-PackSwitches $game $man $null }
   }
   if ($removeOld) {
     $old = Find-OldDmorphPatches $game
@@ -2042,12 +2091,13 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
   return ("DMorph packs: done ({0} pack(s)). Start the game as usual." -f $packs.Count)
 }
-# Takes ticked packs out (core and shared stay while any other pack is in).
+# Takes ticked packs out (the base packs stay: only Clear-AllPacks takes those).
 function Remove-Packs([string]$game, $man, [string[]]$ids, $say) {
   if (Test-GameRunning $game) { throw "Close the game first." }
   $data = Join-Path $game "Data"
   $state = Read-PackState $game
   foreach ($p in @($man.packs | Where-Object { $ids -contains $_.id })) {
+    if ($PACKBASE -contains $p.id) { & $say ("{0}: stays - every other pack needs it. Remove all packs takes it out too." -f $p.name) "warn"; continue }
     Get-ChildItem -LiteralPath $data -Filter ("patch-Z-octo-{0}*.mpq" -f $p.id) | Where-Object { $_.Name -match ("^patch-Z-octo-{0}(-\d+)?\.mpq$" -f [regex]::Escape($p.id)) } | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; $state.Remove($_.Name) }
     & $say ("{0}: removed." -f $p.name) "good"
   }
@@ -2062,18 +2112,20 @@ function Clear-AllPacks([string]$game, $say) {
   foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.mpq") + @(Find-OldDmorphPatches $game)) { $mb += $f.Length / 1MB; Remove-Item -LiteralPath $f.FullName -Force; $n++ }
   Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.part" -ErrorAction SilentlyContinue | Remove-Item -Force
   Restore-HdPatches $game $say
-  Remove-Item -LiteralPath (Join-Path $game $PACKSWITCH) -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $game $PACKSWITCH), (Join-Path $game $PACKHD) -Force -ErrorAction SilentlyContinue   # (3.5.2: the HD skin too, else the game's own clothes crash it)
   Remove-Item -LiteralPath (Join-Path $game $PACKSTATE) -ErrorAction SilentlyContinue
-  & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch file is gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
+  & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch files are gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
 }
 
 # (3.1.0, 15 Dec 2026) Packs this PC has that packs.json now has a newer copy of: id, name, bytes to download.
 function Get-PackDue([string]$game, $man) {
   $state = Read-PackState $game
   $due = @()
+  $any = @($man.packs | Where-Object { (Get-PackHave $game $_ $state) -ne "" }).Count -gt 0
   foreach ($p in $man.packs) {
     $h = Get-PackHave $game $p $state
-    if ($h -ne "update" -and $h -ne "part") { continue }
+    # (3.5.2) a base pack that is missing while others are in is due too
+    if ($h -ne "update" -and $h -ne "part" -and -not ($h -eq "" -and $any -and $PACKBASE -contains $p.id)) { continue }
     $size = 0
     foreach ($f in $p.files) { $st = $state[$f.name]; if (-not ($st -and $st.sha256 -eq $f.sha256)) { $size += $f.size } }
     $due += [pscustomobject]@{ id = $p.id; name = $p.name; size = $size }
@@ -2276,7 +2328,7 @@ $script:psexe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\power
 
 # ---- -Notify (the Startup shortcut, 2.0.0): look once, and a pop-up only when an addon update is ready
 if ($Notify) {
-  try { if ($GameDir -and @(Get-ChildItem -LiteralPath (Join-Path $GameDir "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Set-PackHD $GameDir $null } } catch { }   # (3.3.1)
+  try { if ($GameDir -and @(Get-ChildItem -LiteralPath (Join-Path $GameDir "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Sync-PackSwitches $GameDir $null $null } } catch { }   # (3.3.1, 3.5.2)
   Start-Sleep -Seconds 45   # (the internet is often not up yet right after Windows starts)
   if (-not (Test-GameDir $GameDir)) { exit 0 }
   try { [void](Write-PcReport $GameDir) } catch { }
@@ -2562,6 +2614,8 @@ $dllAdd.Height = 30
 
 $oursBtn = Button "Tick ours only" 22 0 150 $dim
 $none = Button "Untick all" 180 0 110 $dim
+# (3.5.2, 22 Dec 2026, user: "there should be a setting to click that selects all dlls needed for dmorph")
+$dmBtn = Button "Tick all for DMorph" 298 0 170 $green
 $checkBtn = Button "Check for updates" (22 + $W - 350) 0 170 $accent
 $install = Button "Install / update" (22 + $W - 170) 0 170 $green
 
@@ -2709,7 +2763,7 @@ function Show-Packs([bool]$fetch) {
       $it.Tag = $p
       $it.ToolTipText = $p.description + $(if (@($p.needs).Count) { "`nComes with what it needs." } else { "" })
       $it.Checked = $(if ($fresh) { [bool]$p.standard -or $have -ne "" } elseif ($ticked.ContainsKey($p.id)) { $ticked[$p.id] } else { [bool]$p.standard })
-      if ($p.id -in @("core", "shared")) { $it.Checked = $true }
+      if ($p.id -in $PACKBASE) { $it.Checked = $true }
       [void]$pkView.Items.Add($it)
     }
   }
@@ -2744,15 +2798,15 @@ $pkView.Add_ItemChecked({
   if ($script:pkBusy -or -not $e.Item.Tag) { return }
   $script:pkBusy = $true
   if ($e.Item.Tag.header) {
-    foreach ($it in Get-PackItems) { if ($it.Tag.group -eq $e.Item.Tag.header) { $it.Checked = $e.Item.Checked -or $it.Tag.id -in @("core", "shared") } }
-  } elseif ($e.Item.Tag.id -in @("core", "shared") -and -not $e.Item.Checked) { $e.Item.Checked = $true }
+    foreach ($it in Get-PackItems) { if ($it.Tag.group -eq $e.Item.Tag.header) { $it.Checked = $e.Item.Checked -or $it.Tag.id -in $PACKBASE } }
+  } elseif ($e.Item.Tag.id -in $PACKBASE -and -not $e.Item.Checked) { $e.Item.Checked = $true }
   $script:pkBusy = $false
   Sync-PackHeaders
   Show-PackSum
 })
 function Set-PackTicks($pick) {
   $script:pkBusy = $true
-  foreach ($it in Get-PackItems) { $it.Checked = [bool](& $pick $it.Tag) -or $it.Tag.id -in @("core", "shared") }
+  foreach ($it in Get-PackItems) { $it.Checked = [bool](& $pick $it.Tag) -or $it.Tag.id -in $PACKBASE }
   $script:pkBusy = $false
   Sync-PackHeaders; Show-PackSum
 }
@@ -2838,7 +2892,7 @@ function Set-Layout([int]$moreRows, [int]$logH) {
   $moreHead.Top = $y; $moreHint.Top = $y; $y += 24
   $viewMore.Top = $y; $viewMore.Height = Get-ListHeight $viewMore $moreRows; $y += $viewMore.Height + 8
   $ownHead.Top = $y + 4; $dllBox.Top = $y + 1; $dllAdd.Top = $y; $y += 38
-  foreach ($b in @($oursBtn, $none, $checkBtn, $install)) { $b.Top = $y }
+  foreach ($b in @($oursBtn, $none, $dmBtn, $checkBtn, $install)) { $b.Top = $y }
   $pageH = $y + 36
   $pageDll.Height = $pageH
   $pageAdd.Height = $pageH
@@ -3050,9 +3104,20 @@ $oursBtn.Add_Click({
   foreach ($it in $viewOurs.Items) { $it.Checked = (-not $it.Tag.Optional) -and -not ($it.SubItems[1].Text -like "needs *") }
   foreach ($it in $viewMore.Items) { $it.Checked = $false }
 })
+# what DMorph needs, on top of what is ticked already
+$dmBtn.Add_Click({
+  $names = @(); $noAddon = $false
+  foreach ($v in $views) { foreach ($it in $v.Items) {
+    if (-not $it.Tag.DMorph) { continue }
+    if ($it.SubItems[1].Text -like "needs *") { $noAddon = $true; continue }
+    $it.Checked = $true; $names += $it.Tag.Name
+  } }
+  Say ("Ticked for DMorph: {0}. Now press Install / update (game closed)." -f ($names -join ", ")) "info"
+  if ($noAddon) { Say "DmorphHelper comes with DMorph itself: put DmorphOcto in on the Addons tab, or press Install on the DMorph packs tab." "warn" }
+})
 $none.Add_Click({ foreach ($v in $views) { foreach ($it in $v.Items) { $it.Checked = $false } } })
 
-$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)
+$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $dmBtn, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)
 $form.Add_FormClosing({ if ($script:busyNow -and $_.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) { $_.Cancel = $true; Say "Still working - wait for it to finish, then close the window." "warn" } })
 function Set-Busy([bool]$on) {
   $script:busyNow = $on   # (3.1.3) the window stays alive mid-download: one job at a time (right-click menu, tray)
@@ -3356,7 +3421,7 @@ $shortcut.Add_LinkClicked({
 # ---- start
 $dirBox.Text = $(if ($GameDir) { $GameDir } else { Find-GameDir })
 # (3.3.1) packs in Data without the HD skin switch crash at the character list: switched on here, no click needed
-try { $hg = $dirBox.Text.Trim(); if ($hg -and (Test-Path -LiteralPath (Join-Path $hg "Data")) -and @(Get-ChildItem -LiteralPath (Join-Path $hg "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Set-PackHD $hg $null } } catch { }
+try { $hg = $dirBox.Text.Trim(); if ($hg -and (Test-Path -LiteralPath (Join-Path $hg "Data")) -and @(Get-ChildItem -LiteralPath (Join-Path $hg "Data") -Filter "patch-Z-octo-*.mpq" -ErrorAction SilentlyContinue).Count) { Sync-PackSwitches $hg $null $null } } catch { }
 Refresh-State
 # which tab first: -Tab; else the DLLs when one our addons need is missing; else the Addons
 $first = $Tab

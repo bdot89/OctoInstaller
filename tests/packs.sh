@@ -39,8 +39,11 @@ class H(http.server.BaseHTTPRequestHandler):
         p = self.path.split('?')[0]; port = self.server.server_address[1]
         if p == '/packs.json': d = manifest(port).encode()
         elif p == '/evil.json': d = manifest(port).replace(P + 'core.mpq"', '../../evil.mpq"').encode()
+        elif p == '/cut.json': d = manifest(port).encode().replace(b'/' + (P + 'items-2.mpq').encode(), b'/gone.mpq')
         elif p == '/new.json':
+            old = [q['files'] for q in packs]   # (only this list is newer: the next ones get the old files again)
             packs[2]['files'] = [f(P + 'race-orc.mpq', b'newer' * 900)]; packs[3]['files'] = packs[3]['files'][:1]; d = manifest(port).encode()
+            for q, o in zip(packs, old): q['files'] = o
         elif p in files: d = files[p]
         else: self.send_error(404); return
         a = 0; m = re.match(r'bytes=(\d+)-', self.headers.get('Range', ''))
@@ -74,7 +77,7 @@ PY
 python3 "$W/srv.py" "$W" & SRV=$!
 for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$W/port" ] && break; sleep 0.5; done
 U="http://127.0.0.1:$(cat "$W/port")"
-for n in packs evil new; do sed "s|^PACKSURL=.*|PACKSURL=\"$U/$n.json\"|" "$here/install-linux.sh" >"$W/$n.sh"; done
+for n in packs evil new cut; do sed "s|^PACKSURL=.*|PACKSURL=\"$U/$n.json\"|" "$here/install-linux.sh" >"$W/$n.sh"; done
 export HOME="$W/home" XDG_CONFIG_HOME="$W/home/.config"; mkdir -p "$HOME"
 game() { # a fresh pretend game, with the folder names spelled as some players have them
   G="$W/My Games/OctoWoW"; rm -rf "$G"; mkdir -p "$G/data" "$G/Interface/Addons/DmorphOcto/.git"
@@ -117,8 +120,15 @@ grep -q "race-orc" "$G"/Interface/Addons/DMorph_Ported/PackStatus.lua; ok $? "an
 run new --packs=installed; ok $? "update"; grep -q newer "$G/data/patch-Z-octo-race-orc.mpq" && ! in_ items-2 && in_ items-1 && in_ armour-10; ok $? "the newer file is in, a dropped part is gone"
 
 run evil --packs=core; [ $? = 1 ] && [ ! -e "$W/evil.mpq" ] && [ ! -e "$W/My Games/evil.mpq" ]; ok $? "a list that names files outside Data is refused"
-run packs --remove-packs --yes; ok $? "remove all"
+sw() { [ -f "$G/DmorphHelper_Archives.txt" ] && [ -f "$G/DmorphHelper_HD.txt" ]; }; nosw() { [ ! -f "$G/DmorphHelper_Archives.txt" ] && [ ! -f "$G/DmorphHelper_HD.txt" ]; }
+run packs --remove-packs --yes; ok $? "remove all"; nosw; ok $? "remove all turns the HD skin off too"
 ! ls "$G"/data/patch-Z-octo-* >/dev/null 2>&1 && [ ! -f "$G/DmorphHelper_Archives.txt" ] && [ -f "$G/data/patch-3.mpq" ] && [ -f "$G/data/patch-W.mpq" ] && [ -d "$G/Interface/Addons/DMorph_Ported" ]; ok $? "only DMorph's own files are gone"
+
+# the HD skin is on only with core, shared and items all in (#132 at 00477FE8)
+game; run packs --packs=race-orc; in_ race-orc && in_ items-1 && in_ items-2 && sw; ok $? "one race brings the game's own HD clothes, HD on"
+game; run cut --packs=race-orc; [ $? != 0 ] && in_ items-1 && ! in_ items-2 && ! in_ race-orc && nosw; ok $? "a download that stops before they are in: HD and packs off"
+echo x >"$G/data/patch-Z-octo-race-orc.mpq"; echo x >"$G/DmorphHelper_HD.txt"; echo x >"$G/DmorphHelper_Archives.txt"; run cut --packs=installed; nosw; ok $? "an old half install is switched off"
+run packs --packs=installed; sw && in_ items-2; ok $? "and on again once it is whole"
 
 # dxvk.conf in the shapes players have it (the function by itself)
 { sed -n '/^ci_child()/,/^}/p; /^DXVKFIX=/p; /^dxvk_conf()/,/^}/p' "$here/install-linux.sh"
@@ -144,7 +154,7 @@ keys() { python3 "$here/tests/menu.py" "$@" >"$W/out" 2>&1; }
 game
 keys 24x80 space down space enter -- $BASHBIN "$W/packs.sh" "$G" >/dev/null; grep -q "DMorph models - tick" "$W/out"; ok $? "first screen: DLLs off, models on, Enter -> the models"
 keys 24x80 space down space enter wait:2 m down down down down space enter wait:6 -- $BASHBIN "$W/packs.sh" "$G"; grep -q "^exit 0" "$W/out"; ok $? "pick one race and install"
-in_ core && in_ race-orc && ! in_ items-1; ok $? "just that race is in"
+in_ core && in_ race-orc && in_ items-1 && ! in_ armour-1; ok $? "just that race is in, and what every pack needs"
 keys 24x80 down down down down space enter wait:1 n enter wait:4 -- $BASHBIN "$W/packs.sh" --packs "$G"; in_ race-orc; ok $? "unticked, then 'no': it stays"
 keys 24x80 down down down down space enter wait:1 y enter wait:4 -- $BASHBIN "$W/packs.sh" --packs "$G"; in_ core && ! in_ race-orc && ! grep -q race-orc "$G/DMorph-packs.json"; ok $? "unticked, then 'yes': it goes"
 keys 24x80 q -- $BASHBIN "$W/packs.sh" "$G"; grep -q "Nothing was changed" "$W/out"; ok $? "Q changes nothing"

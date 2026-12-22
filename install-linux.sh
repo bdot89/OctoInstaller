@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.0.1"
+VERSION="2.0.2"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -495,9 +495,9 @@ packs_have() { # P_HAVE: in, update, part or "" ; F_OK: 1 = this file is there a
     else P_HAVE[p]=part; fi
   done
 }
-packs_resolve() { # P_TICK -> P_WANT: the ticked packs and what they need (core and shared always)
+packs_resolve() { # P_TICK -> P_WANT: the ticked packs and what they need (core, shared and items always: packs_switch)
   local p q n again=1
-  for ((p = 0; p < PN; p++)); do P_WANT[p]=${P_TICK[p]}; case "${P_ID[p]}" in core|shared) P_WANT[p]=1 ;; esac; done
+  for ((p = 0; p < PN; p++)); do P_WANT[p]=${P_TICK[p]}; case "${P_ID[p]}" in core|shared|items) P_WANT[p]=1 ;; esac; done
   while [ $again = 1 ]; do
     again=0
     for ((p = 0; p < PN; p++)); do
@@ -526,7 +526,7 @@ packs_preset() { # std | all | core | have : what is ticked
       core) P_TICK[p]=0 ;;
       have) P_TICK[p]=0; [ -n "${P_HAVE[p]}" ] && P_TICK[p]=1 ;;
     esac
-    case "${P_ID[p]}" in core|shared) P_TICK[p]=1 ;; esac
+    case "${P_ID[p]}" in core|shared|items) P_TICK[p]=1 ;; esac
   done
 }
 packs_menu() { # 0 = go on with P_TICK, 1 = quit
@@ -537,7 +537,7 @@ packs_menu() { # 0 = go on with P_TICK, 1 = quit
   while :; do
     menu_clear; M_PACK=(); grp=""
     M_TITLE="DMorph models - tick what you want"
-    M_HELP="S = standard   E = everything   M = smallest (core)   R = remove all models"
+    M_HELP="S = standard   E = everything   M = smallest   R = remove all models"
     M_LETTERS="semr"; M_SUMFN=packs_sum; M_ACT="install"; [ $CHECK = 1 ] && M_ACT="check"
     for ((p = 0; p < PN; p++)); do
       if [ "${P_GROUP[p]}" != "$grp" ]; then
@@ -547,7 +547,7 @@ packs_menu() { # 0 = go on with P_TICK, 1 = quit
         M_PACK[M_N]=-1; menu_row "$(printf '%-27s %8s' "$grp ($count)" "$HUMAN")" 0 1 0 "Space ticks or unticks this whole group."
       fi
       case "${P_HAVE[p]}" in in) s="installed" ;; update) s="UPDATE READY" ;; part) s="partly installed" ;; *) s="" ;; esac
-      lock=0; case "${P_ID[p]}" in core|shared) lock=1 ;; esac
+      lock=0; case "${P_ID[p]}" in core|shared|items) lock=1 ;; esac
       human "${P_SIZE[p]}"; M_PACK[M_N]=$p
       menu_row "$(printf '%-25s %8s   %s' "${P_NAME[p]}" "$HUMAN" "$s")" "${P_TICK[p]}" 0 $lock "${P_DESC[p]}"
     done
@@ -1110,7 +1110,7 @@ install_helper() { # index
     [ -n "$hd" ] && [ -n "$nd" ] && [ "$hd" -gt "$nd" ] && { say ok "$label: kept - yours is a newer build ($(day "$hd"))."; return; }
   fi
   local hdneed=0
-  { [ -f "$(ci_path "$GAME" Data/patch-6.mpq)" ] || [ -f "$(ci_path "$ADDONS" DMorph_Ported/Ported.lua)" ]; } && [ ! -f "$(ci_child "$GAME" DmorphHelper_HD.txt)" ] && hdneed=1
+  { [ -f "$(ci_path "$GAME" Data/patch-6.mpq)" ] || [ -f "$(ci_child "$GAME" "$PACKSWITCH")" ]; } && [ ! -f "$(ci_child "$GAME" DmorphHelper_HD.txt)" ] && hdneed=1
   if [ $same = 1 ] && [ $isl = 1 ] && [ $hdneed = 0 ]; then say ok "$label: already this version."; return; fi
   if [ $CHECK = 1 ]; then say info "$label: would be $([ $same = 1 ] && echo "added to dlls.txt" || { [ -f "$t" ] && echo updated || echo installed; })."; CHANGED=$((CHANGED + 1)); return; fi
   if [ $hdneed = 1 ]; then
@@ -1226,6 +1226,22 @@ packs_status() { # Interface/AddOns/DMorph_Ported/PackStatus.lua: what DMorph te
 }
 bare() { lower "$(printf '%s' "$1" | tr -d '[:space:]')"; }
 extra_at() { local i; for ((i = 0; i < XN; i++)); do [ "${X_ID[i]}" = "$1" ] && { XI=$i; return 0; }; done; return 1; }
+# (2.0.2, 22 Dec 2026: #132 at 00477FE8 some seconds after every login) the HD skin needs every painted texture at double
+# size, the game's own clothes too, and those are in "items". So core, shared and items always go in, first, and both
+# switch files are there only while all three are; without them the game loads no pack and keeps its normal skin.
+packs_switch() {
+  local f p t ok=1
+  for ((f = 0; f < FN; f++)); do
+    p=${P_ID[${F_PACK[f]}]}; case "$p" in core|shared|items) ;; *) continue ;; esac
+    [[ "${F_NAME[f]}" =~ ^patch-Z-octo-$p(-[0-9]+)?\.mpq$ ]] || continue
+    [ -f "$(ci_child "$DATA" "${F_NAME[f]}")" ] || ok=0
+  done
+  if [ $ok = 0 ]; then rm -f "$(ci_child "$GAME" "$PACKSWITCH")" "$(ci_child "$GAME" "$PACKHD")"; return 0; fi
+  t=$(ci_child "$GAME" "$PACKSWITCH")
+  [ -f "$t" ] || printf '%s\r\n' "DMorph packs: lets the game load Data\\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." >"$t" || return 1
+  t=$(ci_child "$GAME" "$PACKHD")
+  [ -f "$t" ] || printf '%s' "DMorph HD skin: delete this file to go back to the normal 256x256 skin." >"$t" || return 1
+}
 packs_tools() { # VanillaHelpers, DmorphHelper, the two switches, the DmorphOcto addon and its model list; 1 = not all in
   local t got l out=() put=0
   # VanillaHelpers: without it DmorphHelper never starts and not one pack would load
@@ -1258,10 +1274,7 @@ packs_tools() { # VanillaHelpers, DmorphHelper, the two switches, the DmorphOcto
     [ $put = 1 ] && out+=(VanillaHelpers.dll DmorphHelper.dll)
     LINES=("${out[@]}"); LISTCHANGED=1; say good "VanillaHelpers.dll and DmorphHelper.dll: in dlls.txt."
   fi
-  t=$(ci_child "$GAME" "$PACKSWITCH")
-  printf '%s\r\n' "DMorph packs: lets the game load Data\\patch-Z-octo-*.mpq. The Octo Installer's Purge removes it." >"$t" || return 1
-  t=$(ci_child "$GAME" "$PACKHD")
-  [ -f "$t" ] || { printf '%s' "DMorph HD skin: delete this file to go back to the normal 256x256 skin." >"$t" || return 1; }
+  packs_switch || return 1
   dmorph_addon || return 1
   extra_at addon || return 0
   t=$(ci_child "$ADDONS" DMorph_Ported); state_sha addon
@@ -1317,7 +1330,7 @@ pack_files() { # pack old|all : removes its archives in Data (old = only the one
   done
 }
 packs_install() { # P_TICK -> 0 all in, 1 not finished
-  local p f need=0 free n=0 have q old b i=0 tot=0
+  local p f need=0 free n=0 have q old b i=0 tot=0 pass base
   packs_resolve
   [ $CHECK = 1 ] || mkdir -p "$DATA" || die "can't write in $GAME."
   for ((f = 0; f < FN; f++)); do
@@ -1346,14 +1359,15 @@ packs_install() { # P_TICK -> 0 all in, 1 not finished
     say dim "Looking for old DMorph patches..."; old=$(old_dmorph)
     if [ -n "$old" ]; then while IFS= read -r q; do rm -f "$q" && say good "Old DMorph patch removed: $(basename "$q")."; done <<<"$old"; fi
   fi
-  for ((f = 0; f < FN; f++)); do
+  for pass in 1 0; do for ((f = 0; f < FN; f++)); do   # (the three base packs first)
     p=${F_PACK[f]}; [ "${P_WANT[p]}" = 1 ] && [ "${F_OK[f]}" = 0 ] || continue
+    base=0; case "${P_ID[p]}" in core|shared|items) base=1 ;; esac; [ $base = $pass ] || continue
     i=$((i + 1)); human "${F_SIZE[f]}"
     say info "[$i of $tot] ${P_GROUP[p]}: ${P_NAME[p]} ($HUMAN)"
     get_big "$BASEURL${F_KEY[f]}" "$(ci_child "$DATA" "${F_NAME[f]}")" "${F_SIZE[f]}" "${F_SHA[f]}" "${P_NAME[p]}" || { packs_have; packs_status; return 1; }
     F_OK[f]=1; state_set "${F_NAME[f]}" "${F_SHA[f]}" "${F_SIZE[f]}" "${P_ID[p]}"
     CHANGED=$((CHANGED + 1))
-  done
+  done; packs_switch || return 1; done
   # a pack's old parts that the list no longer names (it was split differently)
   for ((p = 0; p < PN; p++)); do [ "${P_WANT[p]}" = 1 ] && pack_files $p old; done
   packs_have; packs_status
@@ -1368,7 +1382,7 @@ packs_purge() { # every DMorph archive, the switch and the list go; addons and D
     case "$b" in patch-z-octo-*.mpq) rm -f "$q" && n=$((n + 1)) ;; patch-z-octo-*.part) rm -f "$q" ;; esac
   done
   if [ -n "$old" ]; then while IFS= read -r q; do rm -f "$q" && n=$((n + 1)); done <<<"$old"; fi
-  rm -f "$(ci_child "$GAME" "$PACKSWITCH")" "$(ci_child "$GAME" "$PACKSTATE")"; SN=0
+  rm -f "$(ci_child "$GAME" "$PACKSWITCH")" "$(ci_child "$GAME" "$PACKHD")" "$(ci_child "$GAME" "$PACKSTATE")"; SN=0
   say good "Removed all DMorph models ($n files). Your addons and everything else are untouched."
 }
 

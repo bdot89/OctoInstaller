@@ -120,11 +120,14 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 | --- | --- | --- |
 | **[DucielPerf](https://git.duciel.dev/duciel/DucielPerf)** (PRIORITY, first) | Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground. And the speed DLL for OctoWoW: fast loading screens, no freezes, crash fixes. Takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave `dlls.txt`) | BigWigs, pfUI Octo |
 | [ClassicAPI](https://github.com/brues-code/ClassicAPI) | Newer game functions for add-ons: auras, casts, items, loot, the combat log | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras |
+| [VanillaHelpers](https://github.com/isfir/VanillaHelpers) | Does DMorph's morphing and stops clothes that don't fit the skin from crashing the game | DmorphOcto (can't work without it) |
 | [SuperWoW](https://github.com/balakethelock/SuperWoW) | Unit GUIDs, cast events, focus and mouseover casting | nearly all of them |
 | [nampower](https://github.com/brues-code/nampower) | Faster spell casting (less delay between casts) and spell events for add-ons | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue |
 | [UnitXP_SP3](https://github.com/brues-code/UnitXP_SP3) | Distances, line of sight, camera, weather, targeting keys and a frame rate cap (its settings add-on is built in: an old `UnitXP_SP3_Addon` folder can go) | pfUI Octo, WhoDidIt |
 | **Graphics choice** (OctoGfx, ours + [DXVK 3.2](https://github.com/doitsujin/dxvk/releases)) | Pick the graphics version in game: pfUI Octo, *Settings > Performance > Graphics version*. **Standard** is the one you have now and stays on until you change it; **New** is DXVK 3.2, made for less stutter and fewer memory crashes. Two failed starts in a row go back to Standard by themselves, and so does holding Shift while the game starts. AMD RX 5000 / 6000: stay on Standard. Windows only | pfUI Octo |
 | [WeirdUtils](https://codeberg.org/MarcelineVQ/WeirdUtils) | Optional (unticked to start with). World markers, minimap icons, a transmog fix, a bigger cursor and more | optional for pfUI Octo, OctoBG |
+
+Using DMorph? Press **Tick all for DMorph** on the DLLs tab, then Install / update.
 
 ## Optional extras (unticked)
 
@@ -170,6 +173,7 @@ Each DLL comes from its author's **newest release** (2.9.0, 13 Dec 2026). On Git
 | DLL | Tested release |
 | --- | --- |
 | ClassicAPI | v1.25.2 |
+| VanillaHelpers | v1.1.2 |
 | SuperWoW | tag `Release` (2.2) |
 | nampower | v5.0.1 |
 | UnitXP_SP3 | v94 |
@@ -254,7 +258,7 @@ ARROW KEYS move    SPACE ticks / unticks    ENTER = next    Q = quit
  >   [x] DMorph models   races, heroes, armour, weapons, mounts (not in yet)
 ```
 
-On the models page the line at the bottom shows how big your choice is. **S** = standard (about 6 GB), **M** = the smallest (under 1 GB), **E** = everything (about 29 GB), **R** = remove all models.
+On the models page the line at the bottom shows how big your choice is. **S** = standard (about 6 GB), **M** = the smallest (about 2.5 GB), **E** = everything (about 29 GB), **R** = remove all models.
 
 **4. Start the game through `VanillaFixes.exe`, never `WoW.exe`**, or neither the DLLs nor the models load:
    - **Lutris:** right-click the game > **Configure** > **Game options** > **Executable**: pick `VanillaFixes.exe` in the game folder.
