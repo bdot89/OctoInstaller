@@ -124,18 +124,19 @@ run packs --remove-packs --yes; ok $? "remove all"
 { sed -n '/^ci_child()/,/^}/p; /^DXVKFIX=/p; /^dxvk_conf()/,/^}/p' "$here/install-linux.sh"
   echo 'say() { echo "$1: $2"; }; TMP=$1; GAME=$2; CHECK=$3; CHANGED=0; set -u; dxvk_conf; echo "changed $CHANGED"'; } >"$W/dxvk.sh"
 D="$W/dx vk"; mkdir "$D"; line="d3d9.textureMemory = 0"
+same() { [ "$(cat "$1"; echo .)" = "$(cat "$2"; echo .)" ]; }
 dx() { $BASHBIN "$W/dxvk.sh" "$W" "$D" "${1:-0}" >"$W/out" 2>&1; }
 dx 1; grep -q "would get" "$W/out" && [ -z "$(ls "$D")" ]; ok $? "dxvk.conf: check only says it"
 dx; [ "$(grep -v '^#' "$D/dxvk.conf")" = "$line" ] && [ ! -e "$D/dxvk.conf.pfui-backup" ]; ok $? "no dxvk.conf: made, with just that line"
-cp "$D/dxvk.conf" "$W/first"; dx; cmp -s "$D/dxvk.conf" "$W/first" && grep -q "changed 0" "$W/out"; ok $? "again: nothing changes"
+cp "$D/dxvk.conf" "$W/first"; dx; same "$D/dxvk.conf" "$W/first" && grep -q "changed 0" "$W/out"; ok $? "again: nothing changes"
 printf '# d3d9.textureMemory = 100\nd3d9.maxFrameRate = 60\n[Other.exe]\nd3d9.shaderModel = 1' >"$D/dxvk.conf"; dx
 [ "$(sed -n 2p "$D/dxvk.conf")" = "$line" ] && [ "$(sed -n '3,$p' "$D/dxvk.conf" | tr '\n' ,)" = "# d3d9.textureMemory = 100,d3d9.maxFrameRate = 60,[Other.exe],d3d9.shaderModel = 1," ]; ok $? "a new line goes above any [program] part, all else stays"
-printf '  d3d9.textureMemory=0  \n' >"$D/dxvk.conf"; cp "$D/dxvk.conf" "$W/first"; dx; cmp -s "$D/dxvk.conf" "$W/first"; ok $? "already 0, spelled another way: left alone"
+printf '  d3d9.textureMemory=0  \n' >"$D/dxvk.conf"; cp "$D/dxvk.conf" "$W/first"; dx; same "$D/dxvk.conf" "$W/first"; ok $? "already 0, spelled another way: left alone"
 printf 'd3d9.textureMemory = 16\nd3d9.textureMemory = 200\n' >"$D/dxvk.conf"; dx; [ "$(sort -u "$D/dxvk.conf")" = "$line" ]; ok $? "in it twice: both 0"
 grep -q "maxFrameRate" "$D/dxvk.conf.pfui-backup"; ok $? "the first backup is never written over"
 
 # no unzip on this PC (a plain Ubuntu): python3 does it
-mkdir "$W/bin"; for t in awk basename bash cat chmod cmp cp curl cut date df dirname find grep head ls mkdir mv od ps python3 rm sed sha256sum shasum sleep sort stty tail tr uname wc perl env; do p=$(command -v $t) && ln -s "$p" "$W/bin/$t"; done
+mkdir "$W/bin"; for t in awk basename bash cat chmod cp curl cut date df dirname find grep head ls mkdir mv od ps python3 rm sed sha256sum shasum sleep sort stty tail tr uname wc perl env; do p=$(command -v $t) && ln -s "$p" "$W/bin/$t"; done
 game; (PATH="$W/bin"; run packs --packs=core); ok $? "works without unzip"; [ -f "$G/Interface/Addons/DMorph_Ported/Art/a.tga" ]; ok $? "and unpacks right"
 
 # the tick boxes, with real keys

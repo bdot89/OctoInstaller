@@ -864,7 +864,7 @@ dxvk_conf() {
       if (!found) printf "# (Octo Installer) keep every texture mapped: stops the white textures + error #132 crash%s\n%s%s\n", eol, fix, eol
       for (i = 1; i <= NR; i++) print line[i]
     }' "$old" >"$new" && [ -s "$new" ] || { say warn "dxvk.conf: couldn't read it - left as it is."; return; }
-  cmp -s "$old" "$new" && return
+  [ "$(cat "$old"; echo .)" = "$(cat "$new"; echo .)" ] && return   # (a bare Arch has no cmp)
   if [ $CHECK = 1 ]; then say info "dxvk.conf: would get $DXVKFIX (stops the white textures + #132 crash)."; return; fi
   if [ "$old" != /dev/null ] && [ ! -e "$conf.pfui-backup" ]; then
     cp -p "$conf" "$conf.pfui-backup" || { say warn "dxvk.conf: couldn't back it up - left as it is."; return; }
