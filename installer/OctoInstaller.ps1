@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.5.0"
+$VERSION = "3.5.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -94,14 +94,14 @@ $DLLS = @(
   # (3.5.0, 22 Dec 2026, user: "could we keep both options on table for people and let them choose ingame") our own
   # small DLL (source ~/tools/OctoGfx) + DXVK 3.2 from its makers' release, in <game>\dxvk3. The game's own d3d9.dll is
   # never touched and stays the one in use until New is picked in pfUI Octo.
-  @{ Name = "Graphics choice"; Local = "OctoGfx.dll"; File = "OctoGfx.dll"; Ours = $true; Tag = "1 + DXVK 3.2"
-     Sha256 = "2120B0B7E4942F1A017DB09DD82EB177E58BF3D6009C72CBCC95B7A8893D9D7D"
+  @{ Name = "Graphics choice"; Local = "OctoGfx.dll"; File = "OctoGfx.dll"; Ours = $true; Tag = "2 + DXVK 3.2"
+     Sha256 = "EBAEC725CD3D62DCD964FDFF84B2BE3EFF6E2ABF550BA395FECC920FEA103F65"
      Extras = @(@{ Path = "dxvk3\d3d9.dll"; Url = "https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz"; Must = $true
                    PackSha256 = "17449ED21602377971289EB2984750699825AC1BAC3BBFA2426B2BBA0F355692"; Inside = "dxvk-3.2/x32/d3d9.dll"
                    Sha256 = "6DB168CD45C664E8143D69936F5F70BBB7E1F51E806537E1B95F21843BF2EDFB" })
      Page = "https://github.com/doitsujin/dxvk/releases"
      Used = "pfUI Octo"
-     About = "Pick the graphics version in game (pfUI Octo: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). A start that fails goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
+     About = "Pick the graphics version in game (pfUI Octo: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). If New fails to start twice in a row, the game goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
   # ---- optional extras: DmorphHelper first (2.0.0, moved out of ours), then the Vanilla Addon Index's DLL list ----
   @{ Name = "DmorphHelper"; File = "DmorphHelper.dll"; Helper = "DmorphOcto"; Source = "helper\DmorphHelper.dll"; Script = "tools\install_helper.ps1"
      Used = "DmorphOcto"; From = "bdot89, with DmorphOcto"; Page = "https://github.com/bdot89/DmorphOcto"
