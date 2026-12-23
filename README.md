@@ -55,6 +55,7 @@ It puts in the client DLLs you don't have yet, and brings the ones you have up t
 DmorphOcto's models from later expansions (races, armour, weapons, glows, mounts, creatures), in packs you pick.
 
 - **Standard** (about 5 GB) is ticked for you: the core, all 23 races, weapons, glows and extras, and the armour pieces. **Later armour** (one pack per race) and **Creatures** are extra. A bold group row ticks or unticks the whole group.
+- **Install** also puts in the newest **DmorphOcto addon**, or updates yours (3.5.4). The old copy goes to `DLL-backups\AddOns`. If OctoLauncher put DmorphOcto in, the launcher keeps updating it and Install leaves it alone.
 - Press **Install**: the packs download from our Cloudflare storage, each file is checked against its SHA-256, and a broken download carries on where it stopped. Unticking a pack you have asks whether to delete it.
 - **Also delete my old DMorph patches** removes the old `patch-?.mpq` files from before the packs (only ours: they hold `DmorphPort.txt`; the server's and pfUI's patches are never touched).
 - **Remove all DMorph packs** takes every DMorph pack and old patch out of `Data` (it asks first). Your addons stay.

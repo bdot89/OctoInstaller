@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.5.3"
+$VERSION = "3.5.4"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1517,7 +1517,7 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
   $temp = Join-Path $game ("Addon-download-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Path $temp | Out-Null
   try {
-    & $say ("{0}: downloading ({1}, {2})..." -f $label, $latest.Branch, $latest.Sha.Substring(0, 7)) "dim"
+    & $say ("{0}: downloading ({1}, {2})..." -f $label, $latest.Branch, $(if ($latest.Sha -like "refs/*") { "newest" } else { $latest.Sha.Substring(0, 7) })) "dim"
     $zpath = Join-Path $temp "addon.zip"
     try { Save-Url (Get-ZipUrl $rec $latest.Sha) $zpath 300 $say $label }
     catch { throw ("{0}: couldn't download - {1}" -f $label, (Get-WebWhy $_ $rec)) }
@@ -2093,8 +2093,53 @@ function Install-PackAddon([string]$game, $man, [string]$stamp, $say) {
   Save-PackState $game $state
   & $say "DMorph_Ported (the list of ported models DmorphOcto reads): in." "good"
 }
-# Puts the ticked packs (and what they need) in; $removeOld also deletes the old DMorph patches.
-function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $say) {
+# (3.5.4, 23 Dec 2026, user: the packs tab put every pack in but not the addon itself) the newest DmorphOcto, the same
+# way the Addons tab does it (followed for updates, the old copy in the backups). OctoLauncher's own copy is left alone.
+# -> "in" (newest now), "launcher" (its copy stays), "old" (couldn't update, theirs stays), "no" (still missing)
+function Install-DmorphAddon([string]$game, $say) {
+  $dst = Join-Path $game "Interface\AddOns\DmorphOcto"
+  $toc = Join-Path $dst "DmorphOcto.toc"
+  $has = Test-Path -LiteralPath $toc
+  if (Test-Path -LiteralPath (Join-Path $dst ".git")) {
+    & $say ("DmorphOcto addon {0}: OctoLauncher keeps this one up to date, so update it there." -f (Get-TocVersion $toc)) "info"
+    return "launcher"
+  }
+  try {
+    $link = @($OURADDONS | Where-Object { $_.Folder -eq "DmorphOcto" })[0].Url
+    $src = ConvertTo-Source $link
+    $all = Read-AddonList $game
+    $rec = @($all | Where-Object { $_.Host -eq $src.Host -and $_.Owner -ieq $src.Owner -and $_.Repo -ieq $src.Repo })[0]
+    $new = -not $rec
+    if ($new) {
+      $rec = @{ Kind = $src.Kind; Host = $src.Host; Prefix = $src.Prefix; Owner = $src.Owner; Repo = $src.Repo; Branch = $src.Branch
+                Page = $src.Page; Folders = @(); Name = $src.Repo; Version = ""; Sha = ""; Date = ""; Latest = ""; LatestDate = ""
+                LatestMessage = ""; Installed = ""; Checked = ""; Error = "" }
+    }
+    $latest = $null
+    try { $latest = Get-Latest $rec }
+    catch {
+      if ($has) { throw (Get-WebWhy $_ $rec) }
+      # GitHub's hourly limit for checks doesn't count for the download itself
+      $latest = @{ Sha = "refs/heads/main"; Date = ""; Message = ""; Branch = "main" }
+    }
+    if ($has -and $rec.Sha -and $rec.Sha -eq $latest.Sha) {
+      & $say ("DmorphOcto addon {0}: you have the newest." -f (Get-TocVersion $toc)) "good"
+      return "in"
+    }
+    [void](Install-GitAddon $game $rec $latest $all $say)
+    if ($new) { [void]$all.Add($rec) }
+    Save-AddonList $game $all
+    return "in"
+  } catch {
+    $why = $_.Exception.Message
+    if (Test-Path -LiteralPath $toc) { & $say ("DmorphOcto addon: couldn't update it ({0}). Yours ({1}) stays." -f $why, (Get-TocVersion $toc)) "warn"; return "old" }
+    & $say ("DmorphOcto addon: couldn't put it in ({0}). The packs do nothing without it: press Install again later, or use the Addons tab." -f $why) "bad"
+    return "no"
+  }
+}
+# Puts the ticked packs (and what they need) in; $removeOld also deletes the old DMorph patches; $addon = the newest
+# DmorphOcto too (the Install button; the start-up check only updates the addons you follow).
+function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $say, [bool]$addon = $false) {
   if (Test-GameRunning $game) { throw "Close the game first." }
   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
   $data = Join-Path $game "Data"
@@ -2111,6 +2156,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   # together load the same tables and looks twice.
   try { [void](Install-VanillaFixes $game $env:TEMP $false $say) } catch { & $say ("VanillaFixes: not done - " + $_.Exception.Message) "bad" }
   $removeOld = $true
+  $dm = $(if ($addon) { @(Install-DmorphAddon $game $say)[-1] } else { "" })
   Install-PackAddon $game $man $stamp $say
   foreach ($p in $packs) {
     $i = 0
@@ -2140,7 +2186,8 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   }
   Sync-HdPatches $game $man $say
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
-  return ("DMorph packs: done ({0} pack(s)). Start the game as usual." -f $packs.Count)
+  if ($dm -eq "no") { return ("DMorph packs: done ({0} pack(s)), but the DmorphOcto addon is still MISSING (see above)." -f $packs.Count) }
+  return ("{1}: done ({0} pack(s)). Start the game as usual." -f $packs.Count, $(if ($dm -eq "in") { "DMorph addon and packs" } else { "DMorph packs" }))
 }
 # Takes ticked packs out (the base packs stay: only Clear-AllPacks takes those).
 function Remove-Packs([string]$game, $man, [string[]]$ids, $say) {
@@ -2298,7 +2345,7 @@ if ($PackCmd) {
           if (-not $due.Count) { Write-Host "No pack updates due." }
           foreach ($d in $due) { Write-Host ("{0,-26} {1,-20} {2,7:0} MB" -f $d.id, $d.name, ($d.size / 1MB)) }
         }
-        elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost); Resolve-Launcher $g @("vanillahelpers.dll") $sayHost $null }
+        elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost $true); Resolve-Launcher $g @("vanillahelpers.dll") $sayHost $null }
         elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
         elseif ($parts[0] -eq "hd") { if (Test-GameRunning $g) { throw "Close the game first." }; Sync-HdPatches $g $man $sayHost; $h = Get-HdState $g $man; Write-Host ("HD patches found: {0}; other versions: {1}; merged tables: {2}" -f ($h.found -join ","), ($h.other -join ","), (Test-Path -LiteralPath (Join-Path $g "Data\patch-Z-zzhd.mpq"))) }
         else { throw "unknown -PackCmd" }
@@ -2735,7 +2782,7 @@ $amRemove = $addMenu.Items.Add("Remove...")
 # ================================================================== DMorph packs page (3.0.0, user: "make sure its simple")
 # One line on top, one list (a bold row per group ticks the whole group), three tick buttons, Remove all, Install.
 $script:into = $pagePk
-Label "Tick what you want and press Install (close the game first). Standard is ticked for you." 22 0 $W 22 $fg | Out-Null
+Label "Tick what you want and press Install (close the game first). The newest DMorph addon goes in with it." 22 0 $W 22 $fg | Out-Null
 $pkView = New-Object Windows.Forms.ListView
 $pkView.CheckBoxes = $true
 $pkView.Location = New-Object Drawing.Point(22, 30)
@@ -2830,6 +2877,11 @@ function Show-Packs([bool]$fetch) {
       $tot = ($due | Measure-Object -Property size -Sum).Sum
       Say ("DMorph pack updates ready: {0} ({1}). They're ticked - press Install; only the changed files download." -f (($due | ForEach-Object { $_.name }) -join ", "), (Format-Size $tot)) "info"
     }
+    # (3.5.4) the addon itself: missing, or a newer one known
+    $dmToc = Join-Path $g "Interface\AddOns\DmorphOcto\DmorphOcto.toc"
+    $dmRec = @((Read-AddonList $g) | Where-Object { $_.Owner -ieq "bdot89" -and $_.Repo -ieq "DmorphOcto" })[0]
+    if ($state.Count -and -not (Test-Path -LiteralPath $dmToc)) { Say "The DmorphOcto addon is missing, and the packs do nothing without it: press Install." "warn" }
+    elseif ($dmRec -and (Test-Ready $dmRec)) { Say "DmorphOcto addon update ready: press Install." "info" }
     # (3.1.1) the DMorph list addon (race list, ported models) updates on its own too
     $ax = @($script:packMan.extras | Where-Object { $_.id -eq "addon" })[0]
     $ast = (Read-PackState $g)["addon"]
@@ -2883,11 +2935,11 @@ $pkInstall.Add_Click({
   Set-Busy $true
   try {
     if ($r -eq "Yes") { Remove-Packs $g $script:packMan @($off | ForEach-Object { $_.id }) ${function:Say} }
-    $msg = Install-Packs $g $script:packMan $ids $pkOld.Checked ${function:Say}
-    Say "" ""; Say $msg "good"
+    $msg = Install-Packs $g $script:packMan $ids $pkOld.Checked ${function:Say} $true
+    Say "" ""; Say $msg $(if ($msg -like "*MISSING*") { "bad" } else { "good" })
     Resolve-Launcher $g @("vanillahelpers.dll") ${function:Say} ${function:Ask-Launcher}
   } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
-  finally { Set-Busy $false; Show-Packs $false }
+  finally { Set-Busy $false; Show-Packs $false; Show-Addons }
 })
 $pkPurge.Add_Click({
   $g = $dirBox.Text.Trim()
