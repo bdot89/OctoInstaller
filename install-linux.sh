@@ -101,7 +101,7 @@ done
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL,
 # checked only for MZ".) Every download is PINNED: the release tag and, with
 # pin, the SHA-256 of the DLL that was tested (the same as the Windows
-# installer's; our five = pfUI Octo's tools/install_dlls.ps1). A file whose hash
+# installer's; our five = UpsiUI's tools/install_dlls.ps1). A file whose hash
 # differs is refused in red and never copied; a DLL with no pin is refused too.
 # To move a pin: test the new release in game, then change its tag (or commit
 # link) and hash here and in installer/OctoInstaller.ps1, in one commit:
@@ -122,14 +122,14 @@ pin() { D_SHA[N - 1]=$1; [ $# -gt 1 ] && D_ADDONSHA[N - 1]=$2; return 0; } # the
 # ---- used by our addons ----
 # (5 Dec 2026) Hapto's DLL: BigWigs draws its danger areas with it; replaces WeirdUtils, world markers, transmogfix, Interact
 # (10 Dec 2026) 1.0, from the author's own site: the octowow.st mirror keeps only the newest release (0.9.67 became a 404)
-add DucielPerf ducielperf.dll release duciel/DucielPerf "https://git.duciel.dev/api/v1/repos/" "" "" 1 "BigWigs (goes hand in hand with it), pfUI Octo" \
+add DucielPerf ducielperf.dll release duciel/DucielPerf "https://git.duciel.dev/api/v1/repos/" "" "" 1 "BigWigs (goes hand in hand with it), UpsiUI" \
   "Goes hand in hand with BigWigs: draws its danger areas on the ground (without it BigWigs draws nothing). Also crash fixes and a faster game; takes over WeirdUtils, world markers, the transmog fix and Interact." \
   "" "https://git.duciel.dev/duciel/DucielPerf" v1.0.1
 pin c1a57b218a885412d3ffd416bee8452e39cb9e410c1ab0d9dd15437a837081f6
 subdir dll
 replaces weirdutils.dll weirdutils_octo.dll weirdutils_noperf.dll 'dll\weirdutils.dll' worldmarkers.dll 'dll\worldmarkers.dll' transmogfix.dll interact.dll 'dll\interact.dll' perf_boost.dll
 add ClassicAPI ClassicAPI.dll release brues-code/ClassicAPI "" "" "" 1 \
-  "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras" \
+  "UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras" \
   "Newer game functions for add-ons: auras, casts, items, loot, the combat log." "" "https://github.com/brues-code/ClassicAPI" v1.25.2
 pin 99da2cfee71267aa9604dc4f001afe6d265fce7d9e3570e13b006ee6bfd90e58
 # (its release tag is "Release"; the release's name says 2.2)
@@ -137,17 +137,17 @@ add SuperWoW SuperWoWhook.dll release balakethelock/SuperWoW "" "" "" 1 "nearly 
   "Unit GUIDs, cast events, focus and mouseover casting." "" "https://github.com/balakethelock/SuperWoW" Release
 pin bd214b32c878649e94ce654835946bd05e0ce7710e8f01bae10d8ab50a89351d
 add nampower nampower.dll release brues-code/nampower "" "" "" 1 \
-  "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue" \
+  "UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue" \
   "Faster spell casting (less delay between casts) and spell events for add-ons." "" "https://github.com/brues-code/nampower" v5.0.1
 pin 50780282435b908385babebfc1721d692b32287c3ed6dfff8e16725e5d1a8e79
-add UnitXP_SP3 UnitXP_SP3.dll release brues-code/UnitXP_SP3 "" "" "" 1 "pfUI Octo, WhoDidIt" \
+add UnitXP_SP3 UnitXP_SP3.dll release brues-code/UnitXP_SP3 "" "" "" 1 "UpsiUI, WhoDidIt" \
   "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." "" "https://github.com/brues-code/UnitXP_SP3" v93
 pin 8b6d454125f77e4cd77a1d7fb46226b29a6a3cabead25833fddf82b671275f35
-add WeirdUtils weirdutils_noperf.dll release MarcelineVQ/WeirdUtils "https://codeberg.org/api/v1/repos/" "" "" 2 "optional for pfUI Octo, OctoBG" \
+add WeirdUtils weirdutils_noperf.dll release MarcelineVQ/WeirdUtils "https://codeberg.org/api/v1/repos/" "" "" 2 "optional for UpsiUI, OctoBG" \
   "World markers, minimap icons, a transmog fix, a bigger cursor and more." "" "https://codeberg.org/MarcelineVQ/WeirdUtils" v0.7.1
 pin 29fb2573c899ac378a41ff52cd652ab26494d7911ce5c524ea1f49273f492e76
 # ---- optional extras (DmorphHelper first, then the Vanilla Addon Index's DLL list) ----
-# (unticked unless you tick it, as in pfUI Octo's installer; WeirdUtils above is "2" = listed with ours but unticked)
+# (unticked unless you tick it, as in UpsiUI's installer; WeirdUtils above is "2" = listed with ours but unticked)
 add DmorphHelper DmorphHelper.dll helper DmorphOcto "" "" "" 0 "DmorphOcto" \
   "Weapon glows, your own skin / face / hair and more in DmorphOcto. Comes with DmorphOcto." "" "https://github.com/bdot89/DmorphOcto" ""
 add AuctionQueryThrottle AuctionQueryThrottle.dll release brues-code/AuctionQueryThrottle "" "" "" 0 "" \
@@ -737,7 +737,7 @@ elif [ "$YES" = 0 ]; then
     M_HELP="A = ours only    N = untick all    C = only check for updates (changes nothing)"
     M_LETTERS="anc"; M_ACT="install"; [ $WANT_PACKS = 1 ] && M_ACT="next (DMorph models)"; [ $CHECK = 1 ] && M_ACT="check"
     for ((i = 0; i < N; i++)); do
-      [ $i = 0 ] && { M_DLL[M_N]=-1; menu_row "For our addons (pfUI Octo, OctoBG, DmorphOcto and the rest use these)" 0 1 0 "Space ticks or unticks this whole group."; }
+      [ $i = 0 ] && { M_DLL[M_N]=-1; menu_row "For our addons (UpsiUI, OctoBG, DmorphOcto and the rest use these)" 0 1 0 "Space ticks or unticks this whole group."; }
       [ $i = 5 ] && { M_DLL[M_N]=-1; menu_row "Optional extras (tick only what you want)" 0 1 0 "From the Vanilla Addon Index's DLL list. Space ticks or unticks this whole group."; }
       M_DLL[M_N]=$i; s=${D_ABOUT[i]}; [ -n "${D_WARN[i]}" ] && s="(!) ${D_WARN[i]} $s"
       menu_row "$(printf '%-21s %-30s %s' "${D_NAME[i]}" "$(have "$i")" "${D_ABOUT[i]}")" "${PICK[i]}" 0 0 "$s"
@@ -831,9 +831,9 @@ vanillafixes() {
   CHANGED=$((CHANGED + 1))
 }
 
-# ---- (1.6.0, 6 Dec 2026) pfUI Octo's raid marks over heads. The game draws the mark over a head itself (nameplates
+# ---- (1.6.0, 6 Dec 2026) UpsiUI's raid marks over heads. The game draws the mark over a head itself (nameplates
 # off) from Interface\TargetingFrame\UI-RaidTargetingIcons.blp, which pfUI can't reach. installer/RaidMarks.mpq has
-# pfUI Octo's Relics marks as that file; it goes in as Data/patch-!.mpq (loads before the letter patches). Same
+# UpsiUI's Relics marks as that file; it goes in as Data/patch-!.mpq (loads before the letter patches). Same
 # pin as the Windows installer; next to this script, else from the repository (bash <(curl ...)), checked by hash.
 # A patch-!.mpq that isn't ours is left alone. Deleting it gives the game's own marks back.
 MARKSMPQ="patch-!.mpq"
@@ -886,17 +886,17 @@ raid_marks() {
     [ "$have" = "$MARKSSHA" ] && return
     case " $MARKSOLD " in
       *" $have "*) ;;
-      *) say warn "Raid marks over heads: Data/$MARKSMPQ is there but isn't ours - left alone (pfUI Octo's marks over heads not put in)."; return ;;
+      *) say warn "Raid marks over heads: Data/$MARKSMPQ is there but isn't ours - left alone (UpsiUI's marks over heads not put in)."; return ;;
     esac
   fi
-  if [ $CHECK = 1 ]; then say info "Raid marks over heads: pfUI Octo's marks (Data/$MARKSMPQ) would be put in, so they show without nameplates too."; return; fi
+  if [ $CHECK = 1 ]; then say info "Raid marks over heads: UpsiUI's marks (Data/$MARKSMPQ) would be put in, so they show without nameplates too."; return; fi
   if [ ! -f "$src" ]; then
     src="$TMP/RaidMarks.mpq"
     fetch "$MARKSURL" "$src" || { say warn "Raid marks over heads: not done - $(why)"; return; }
   fi
   pinned "$src" "$MARKSSHA" || { refused "Raid marks over heads" "$src" "$MARKSSHA"; return; }
   cp "$src" "$dst" || { say warn "Raid marks over heads: couldn't copy it into $data."; return; }
-  say good "Raid marks over heads: pfUI Octo's marks put in (Data/$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back."
+  say good "Raid marks over heads: UpsiUI's marks put in (Data/$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back."
   CHANGED=$((CHANGED + 1))
 }
 
@@ -1528,9 +1528,9 @@ if [ $CHECK = 0 ] && [ -f "$LIST" ]; then
   [ -n "$loff" ] && say bad "OctoLauncher has these mods switched off: $loff. While they are off it takes them out of dlls.txt again when you press Play. In OctoLauncher open Mods, switch them on and press Apply."
 fi
 
-# pfUI Octo itself
+# UpsiUI itself
 if [ $WANT_DLLS = 1 ] && [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ]; then
-  say info "pfUI Octo is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI"
+  say info "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI"
   say info "  (no launcher? unzip pfUI.zip from https://github.com/bdot89/pfUI-Octo/releases/latest into Interface/AddOns)"
 fi
 
@@ -1623,7 +1623,7 @@ for ((i = 0; i < N; i++)); do
   [ "${PICK[i]}" = 1 ] && listed "$(dll_line "$i")" && [ ! -f "$(dll_path "$i")" ] && gone+=("$(dll_line "$i")")
 done
 for f in VanillaFixes.exe VfPatcher.dll; do [ -f "$(ci_child "$GAME" "$f")" ] || gone+=("$f"); done
-# (2.3.0) the PC report pfUI Octo reads (Settings > Performance > Best FPS for your PC): Interface/AddOns/OctoPC,
+# (2.3.0) the PC report UpsiUI reads (Settings > Performance > Best FPS for your PC): Interface/AddOns/OctoPC,
 # global OCTO_PC, the same fields as the Windows one where Linux has them. Only reads; changes nothing.
 pc_report() {
   local dir out gpu maker drv vram osn kern cpu ram gm hz
@@ -1659,7 +1659,7 @@ pc_report() {
   esac
   gm=false; command -v gamemoderun >/dev/null 2>&1 && gm=true
   hz=""; command -v xrandr >/dev/null 2>&1 && hz=$(xrandr 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\*' | head -n 1 | cut -d. -f1)
-  out="-- Written by the Octo Installer (install-linux.sh) on $(date '+%Y-%m-%d %H:%M'). Read by pfUI Octo (Settings > Performance > Best FPS for your PC)."$'\n'
+  out="-- Written by the Octo Installer (install-linux.sh) on $(date '+%Y-%m-%d %H:%M'). Read by UpsiUI (Settings > Performance > Best FPS for your PC)."$'\n'
   out+="OCTO_PC = {"$'\n'"  made = $(date +%s),"$'\n'"  by = \"Octo Installer install-linux.sh\","$'\n'"  os = \"$OSNAME\","$'\n'
   out+="  osname = $(luastr "$osn"),"$'\n'"  kernel = $(luastr "$kern"),"$'\n'
   [ -n "$cpu" ] && out+="  cpu = $(luastr "$cpu"),"$'\n'"  threads = ${threads:-0},"$'\n'
@@ -1670,11 +1670,11 @@ pc_report() {
   [ -n "$hz" ] && out+="  hz = $hz,"$'\n'"  maxhz = $hz,"$'\n'
   out+="  vf = $( [ -f "$(ci_child "$GAME" VanillaFixes.exe)" ] && echo true || echo false ),"$'\n'"}"
   printf '%s\n' "## Interface: 11200" "## Title: |cff33ccffOcto|r PC check" \
-    "## Notes: Your graphics card and system, written by the Octo Installer for pfUI Octo's Settings > Performance. Only data." \
+    "## Notes: Your graphics card and system, written by the Octo Installer for UpsiUI's Settings > Performance. Only data." \
     "## Author: Octo Installer" "OctoPC.lua" >"$dir/OctoPC.toc"
   printf '%s\n' "$out" >"$dir/OctoPC.lua"
 }
-pc_report && say dim "PC report for pfUI Octo's Performance page written (Interface/AddOns/OctoPC)."
+pc_report && say dim "PC report for UpsiUI's Performance page written (Interface/AddOns/OctoPC)."
 mkdir -p "$(dirname "$MEMO")" 2>/dev/null && printf '%s\n' "$GAME" >"$MEMO"
 echo
 if [ ${#gone[@]} -gt 0 ]; then

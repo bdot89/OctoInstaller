@@ -3,7 +3,7 @@
 Paste a link, tick a box, press Install. It keeps them up to date. **No launcher needed.**
 
 **📦 Addons**
-✅ Ours are listed already: **pfUI Octo, WhoDidIt, OctoBG, DmorphOcto, BigWigs** – just tick
+✅ Ours are listed already: **UpsiUI (formerly pfUI Octo), WhoDidIt, OctoBG, DmorphOcto, BigWigs** – just tick
 🔗 Any other addon: paste its GitHub link → **Install addon**
 🔔 Tells you when an update is ready → **Update all** in one click
 📁 Always the right folder name (no more `Addon-main`)

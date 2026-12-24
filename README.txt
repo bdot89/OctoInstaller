@@ -1,5 +1,5 @@
 OCTO INSTALLER 2.0.0 - two tabs:
-  Addons: our addons (pfUI Octo, WhoDidIt, OctoBG, DmorphOcto, BigWigs) are listed - tick and press
+  Addons: our addons (UpsiUI, WhoDidIt, OctoBG, DmorphOcto, BigWigs) are listed - tick and press
           Install / update ticked. Any other addon: paste its GitHub link, press Install addon.
           Checked for updates each time you open it; old copies go to DLL-backups\AddOns.
   DLLs:   as below. WeirdUtils is now optional (unticked); DmorphHelper is in the extras.
@@ -26,7 +26,7 @@ FRESH INSTALL - THE WHOLE SETUP, IN ORDER
   5. If it says a file is missing afterwards, your antivirus removed it: see
      SUPERWOW AND WINDOWS DEFENDER below, or use OctoLauncher's "Restore blocked
      files", then press Install / update again.
-  6. Add pfUI Octo in the launcher: OctoLauncher > Addons > Add custom git addon >
+  6. Add UpsiUI in the launcher: OctoLauncher > Addons > Add custom git addon >
      paste  https://github.com/bdot89/pfUI  > Install. The launcher keeps it up
      to date from then on. Use exactly that link.
   7. Start the game from OctoLauncher, or with the "Play OctoWoW" shortcut the
@@ -76,7 +76,7 @@ FOR OUR ADDONS (ticked to start with)
   SuperWoW      unit GUIDs, cast events, focus, mouseover casting
   nampower      faster spell casting and spell events for add-ons
   UnitXP_SP3    distances, line of sight, camera and targeting options
-  Graphics choice  pick Standard or New (DXVK 3.2) in pfUI Octo's Performance page
+  Graphics choice  pick Standard or New (DXVK 3.2) in UpsiUI's Performance page
   WeirdUtils    world markers, minimap icons, transmog fix, bigger cursor and more
   DmorphHelper  weapon glows, your own skin / face / hair and more in DmorphOcto.
                 It comes with DmorphOcto and is put in by DmorphOcto's own

@@ -12,7 +12,7 @@
 **Every addon and client DLL for OctoWoW, in one window.** Paste a link, tick a box, press Install. It keeps them up to date and tells you when there's something new. No launcher needed.
 
 - 🔗 **Paste any addon's GitHub link** and it installs (Codeberg and octowow.st/git links work too)
-- ✅ **Ours are listed already**: pfUI Octo, WhoDidIt, OctoBG, DmorphOcto and BigWigs. Just tick them
+- ✅ **Ours are listed already**: UpsiUI (formerly pfUI Octo), WhoDidIt, OctoBG, DmorphOcto and BigWigs. Just tick them
 - 🔔 **Update alerts**: it looks every time you open it, and can pop up when Windows starts. **Update all** in one click
 - 📁 **Always the right folder name**: found by the addon's `.toc`, never `Addon-main`
 - 🛟 **Your old copy is kept** in `DLL-backups`, so there's always a way back
@@ -76,7 +76,7 @@ New OctoWoW install, or the DLLs or addons don't work? Do these in order.
    - puts in **VanillaFixes** (`VanillaFixes.exe` + `VfPatcher.dll`, nothing else) if it is missing,
    - puts in **SuperWoW**, which the launcher doesn't install.
 5. If the tool says a file is **missing** afterwards, your antivirus removed it: see *SuperWoW and Windows Defender* below, or use OctoLauncher's **Restore blocked files**, then press Install / update again.
-6. **Add pfUI Octo:** tick it in this tool's **Addons** tab and press Install. Or in the launcher: OctoLauncher > **Addons** > **Add custom git addon** > paste
+6. **Add UpsiUI:** tick it in this tool's **Addons** tab and press Install. Or in the launcher: OctoLauncher > **Addons** > **Add custom git addon** > paste
    **`https://github.com/bdot89/pfUI`** > **Install**. The launcher then keeps it up to date. (Use that exact link: it is the repository the launcher can read. The *pfUI-Octo* repository is where the releases are.)
 7. Start the game **from OctoLauncher**, or with the **Play OctoWoW** shortcut the tool puts on your desktop. The first time after new DLLs went in, VanillaFixes may ask you to confirm the DLL list: say yes.
 
@@ -92,7 +92,7 @@ The DLLs only load when the game starts **through VanillaFixes**. Starting `WoW.
 
 - **2.4.0:** PerfBoost is no longer offered (an old archived copy nobody tried on OctoWoW). DucielPerf, in the list our addons use, is the speed DLL; installing it also takes `perf_boost.dll` out of `dlls.txt` (the file stays).
 
-- **PC report for pfUI Octo:** each time the tool opens it reads your graphics card, driver, screen, power and Windows' gaming settings (it only reads) and writes them to a small data addon, `Interface\AddOns\OctoPC`. pfUI Octo's **Settings > Performance > Best FPS for your PC** uses it to say what slows your game down and what to set. `install-linux.sh` writes the same on Linux.
+- **PC report for UpsiUI:** each time the tool opens it reads your graphics card, driver, screen, power and Windows' gaming settings (it only reads) and writes them to a small data addon, `Interface\AddOns\OctoPC`. UpsiUI's **Settings > Performance > Best FPS for your PC** uses it to say what slows your game down and what to set. `install-linux.sh` writes the same on Linux.
 - **Set up Windows** button (bottom right): turns Game Mode on, Game Bar background recording off, puts `WoW.exe` and `VanillaFixes.exe` on your fast graphics card, and sets the power mode to Best performance (only when plugged in). It shows what it would change and asks first. It only changes your own user's settings, with no admin rights. Press it again later to **put Windows back** exactly as it was.
 
 ## White textures, then error #132
@@ -119,14 +119,14 @@ With DXVK (a `d3d9.dll` in the game folder), the game sometimes shows everything
 
 | DLL | What it does | Used by |
 | --- | --- | --- |
-| **[DucielPerf](https://git.duciel.dev/duciel/DucielPerf)** (PRIORITY, first) | Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground. And the speed DLL for OctoWoW: fast loading screens, no freezes, crash fixes. Takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave `dlls.txt`) | BigWigs, pfUI Octo |
-| [ClassicAPI](https://github.com/brues-code/ClassicAPI) | Newer game functions for add-ons: auras, casts, items, loot, the combat log | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras |
+| **[DucielPerf](https://git.duciel.dev/duciel/DucielPerf)** (PRIORITY, first) | Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground. And the speed DLL for OctoWoW: fast loading screens, no freezes, crash fixes. Takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave `dlls.txt`) | BigWigs, UpsiUI |
+| [ClassicAPI](https://github.com/brues-code/ClassicAPI) | Newer game functions for add-ons: auras, casts, items, loot, the combat log | UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras |
 | [VanillaHelpers](https://github.com/isfir/VanillaHelpers) | Does DMorph's morphing and stops clothes that don't fit the skin from crashing the game | DmorphOcto (can't work without it) |
 | [SuperWoW](https://github.com/balakethelock/SuperWoW) | Unit GUIDs, cast events, focus and mouseover casting | nearly all of them |
-| [nampower](https://github.com/brues-code/nampower) | Faster spell casting (less delay between casts) and spell events for add-ons | pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue |
-| [UnitXP_SP3](https://github.com/brues-code/UnitXP_SP3) | Distances, line of sight, camera, weather, targeting keys and a frame rate cap (its settings add-on is built in: an old `UnitXP_SP3_Addon` folder can go) | pfUI Octo, WhoDidIt |
-| **Graphics choice** (OctoGfx, ours + [DXVK 3.2](https://github.com/doitsujin/dxvk/releases)) | Pick the graphics version in game: pfUI Octo, *Settings > Performance > Graphics version*. **Standard** is the one you have now and stays on until you change it; **New** is DXVK 3.2, made for less stutter and fewer memory crashes. Two failed starts in a row go back to Standard by themselves, and so does holding Shift while the game starts. AMD RX 5000 / 6000: stay on Standard. Windows only | pfUI Octo |
-| [WeirdUtils](https://codeberg.org/MarcelineVQ/WeirdUtils) | Optional (unticked to start with). World markers, minimap icons, a transmog fix, a bigger cursor and more | optional for pfUI Octo, OctoBG |
+| [nampower](https://github.com/brues-code/nampower) | Faster spell casting (less delay between casts) and spell events for add-ons | UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue |
+| [UnitXP_SP3](https://github.com/brues-code/UnitXP_SP3) | Distances, line of sight, camera, weather, targeting keys and a frame rate cap (its settings add-on is built in: an old `UnitXP_SP3_Addon` folder can go) | UpsiUI, WhoDidIt |
+| **Graphics choice** (OctoGfx, ours + [DXVK 3.2](https://github.com/doitsujin/dxvk/releases)) | Pick the graphics version in game: UpsiUI, *Settings > Performance > Graphics version*. **Standard** is the one you have now and stays on until you change it; **New** is DXVK 3.2, made for less stutter and fewer memory crashes. Two failed starts in a row go back to Standard by themselves, and so does holding Shift while the game starts. AMD RX 5000 / 6000: stay on Standard. Windows only | UpsiUI |
+| [WeirdUtils](https://codeberg.org/MarcelineVQ/WeirdUtils) | Optional (unticked to start with). World markers, minimap icons, a transmog fix, a bigger cursor and more | optional for UpsiUI, OctoBG |
 
 Using DMorph? Press **Tick all for DMorph** on the DLLs tab, then Install / update.
 
@@ -192,7 +192,7 @@ Each DLL comes from its author's **newest release** (2.9.0, 13 Dec 2026). On Git
 | WowPresence | v1.3 (also `WowPresence.exe`) |
 | VanillaFixes | v1.5.3 (`VanillaFixes.exe`, `VfPatcher.dll`) |
 
-Our five are the same pins as pfUI Octo's own installer. Checked 25 Nov 2026.
+Our five are the same pins as UpsiUI's own installer. Checked 25 Nov 2026.
 
 **Moving a pin to a newer release** (for whoever looks after this tool): test the new release in game first. Then hash the file:
 
@@ -285,7 +285,7 @@ It only needs `bash` and `curl`. You can also unzip the [latest release](https:/
 
 **Good to know on Linux**
 
-- **pfUI Octo:** with OctoLauncher, add `https://github.com/bdot89/pfUI` as a custom git addon, as above. Without the launcher, unzip `pfUI.zip` from the [pfUI Octo releases](https://github.com/bdot89/pfUI-Octo/releases/latest) into `Interface/AddOns`.
+- **UpsiUI:** with OctoLauncher, add `https://github.com/bdot89/pfUI` as a custom git addon, as above. Without the launcher, unzip `pfUI.zip` from the [UpsiUI releases](https://github.com/bdot89/pfUI-Octo/releases/latest) into `Interface/AddOns`.
 - Folders with odd upper/lower case (`Interface/Addons`, `Nampower.dll`) are found and used as they are.
 - The first start after new DLLs, VanillaFixes may ask you to confirm the DLL list once: say yes.
 - **WowPresence** (Discord status) only reaches Discord on Linux through a Wine-to-Discord bridge such as *rpc-bridge* or *wine-discord-ipc-bridge*. The rest of the DLLs don't need anything extra.

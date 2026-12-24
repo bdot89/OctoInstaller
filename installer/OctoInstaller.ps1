@@ -1,10 +1,10 @@
 ﻿# Octo Installer (9 Nov 2026) - an install / update tool for the client DLLs,
-# for players without pfUI Octo. User: "a file that opens a UI on your
+# for players without UpsiUI. User: "a file that opens a UI on your
 # computer. Here you can select in a tick box which DLLs you want. Then press a
 # button to install them the same way ours does. It should be really easy to
 # do and clear what you need to do to get it to work."
 #
-# Installs exactly as pfUI Octo's tools\install_dlls.ps1 does: one pinned
+# Installs exactly as UpsiUI's tools\install_dlls.ps1 does: one pinned
 # release from each author's page (1.5.0: its tag and the DLL's SHA-256 are
 # written below - a file with another hash is refused), copied only
 # when it differs (the old one kept in <game>\DLL-backups), never over a newer
@@ -54,7 +54,7 @@ $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 # download; Keep = never replaced once there; Sha256 = the file's, for programs and
 # downloaded files; Inside = the file inside a .tar.gz, whose own SHA-256 is PackSha256; Must = the DLL is no use
 # without it). Warn = shown in gold. Page = its page.
-# (pins checked 25 Nov 2026: our five are the same tags and hashes as pfUI Octo's tools\install_dlls.ps1, the DLLs in
+# (pins checked 25 Nov 2026: our five are the same tags and hashes as UpsiUI's tools\install_dlls.ps1, the DLLs in
 # the game here byte for byte; the extras are each one's release that day - AuctionQueryThrottle, Interact and
 # VanillaFixes are also the files in the game here)
 $DLLS = @(
@@ -66,11 +66,11 @@ $DLLS = @(
   @{ Name = "DucielPerf"; Repo = "duciel/DucielPerf"; Api = "https://git.duciel.dev/api/v1/repos/"; Site = "git.duciel.dev/"; File = "dll\ducielperf.dll"; Ours = $true; Prio = $true; Tag = "v1.0.1"
      Sha256 = "C1A57B218A885412D3FFD416BEE8452E39CB9E410C1AB0D9DD15437A837081F6"
      Replaces = @("weirdutils.dll", "weirdutils_octo.dll", "weirdutils_noperf.dll", "dll\weirdutils.dll", "worldmarkers.dll", "dll\worldmarkers.dll", "transmogfix.dll", "interact.dll", "dll\interact.dll", "perf_boost.dll")
-     Used = "BigWigs (goes hand in hand with it), pfUI Octo"
-     About = "Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground (fire, cones, bombs) - without it BigWigs draws nothing. And the speed DLL for OctoWoW: loading screens in about a second, no freezes when panels open, faster add-ons and nameplates, no memory clean-up stops in fights, crash fixes (pfUI Octo: Settings > Performance > DucielPerf). It takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave dlls.txt)." },
+     Used = "BigWigs (goes hand in hand with it), UpsiUI"
+     About = "Goes hand in hand with BigWigs: it draws BigWigs' danger areas on the ground (fire, cones, bombs) - without it BigWigs draws nothing. And the speed DLL for OctoWoW: loading screens in about a second, no freezes when panels open, faster add-ons and nameplates, no memory clean-up stops in fights, crash fixes (UpsiUI: Settings > Performance > DucielPerf). It takes over WeirdUtils, world markers, the transmog fix, Interact and PerfBoost (those leave dlls.txt)." },
   @{ Name = "ClassicAPI"; Repo = "brues-code/ClassicAPI"; File = "ClassicAPI.dll"; Ours = $true; DMorph = $true; Tag = "v1.25.2"
      Sha256 = "99DA2CFEE71267AA9604DC4F001AFE6D265FCE7D9E3570E13B006EE6BFD90E58"
-     Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras"
+     Used = "UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoArenaFrames, KillShot, UpsiAuras"
      About = "Newer game functions for add-ons: auras, casts, items, loot, the combat log." },
   # (3.5.2, 22 Dec 2026: it was only ever OctoLauncher's to put in; a player without it in dlls.txt crashed with DMorph)
   @{ Name = "VanillaHelpers"; Repo = "isfir/VanillaHelpers"; File = "VanillaHelpers.dll"; Ours = $true; DMorph = $true; Tag = "v1.1.2"
@@ -80,38 +80,38 @@ $DLLS = @(
   # (its release tag is "Release"; the release's name says 2.2)
   @{ Name = "SuperWoW"; Repo = "balakethelock/SuperWoW"; File = "SuperWoWhook.dll"; Ours = $true; DMorph = $true; Tag = "Release"
      Sha256 = "BD214B32C878649E94CE654835946BD05E0CE7710E8F01BAE10D8AB50A89351D"
-     Used = "nearly all: pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, OctoKicks, KillShot, OctoOmniCC, UpsiAuras, HoryRogue, shootyepgp"
+     Used = "nearly all: UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, OctoKicks, KillShot, OctoOmniCC, UpsiAuras, HoryRogue, shootyepgp"
      About = "Unit GUIDs, cast events, focus and mouseover casting." },
   @{ Name = "nampower"; Repo = "brues-code/nampower"; File = "nampower.dll"; Ours = $true; DMorph = $true; Tag = "v5.0.1"
      Sha256 = "50780282435B908385BABEBFC1721D692B32287C3ED6DFFF8E16725E5D1A8E79"
-     Used = "pfUI Octo, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue"
+     Used = "UpsiUI, OctoBG, DmorphOcto, WhoDidIt, OctoRank, OctoArenaFrames, UpsiAuras, HoryRogue"
      About = "Faster spell casting (less delay between casts) and spell events for add-ons." },
   @{ Name = "UnitXP_SP3"; Repo = "brues-code/UnitXP_SP3"; File = "UnitXP_SP3.dll"; Ours = $true; Tag = "v94"
      Sha256 = "8B6D454125F77E4CD77A1D7FB46226B29A6A3CABEAD25833FDDF82B671275F35"
-     Used = "pfUI Octo, WhoDidIt"
+     Used = "UpsiUI, WhoDidIt"
      About = "Distances, line of sight, camera, weather, targeting keys and a frame rate cap. Its settings add-on is built in." },
   # (2.0.0, user: "weirdutils should be unchecked as standard and said its optional for pfui") Optional = listed
   # with ours but not ticked to start with
   @{ Name = "WeirdUtils"; Repo = "MarcelineVQ/WeirdUtils"; File = "weirdutils_noperf.dll"; Api = "https://codeberg.org/api/v1/repos/"; Site = "codeberg.org/"; Ours = $true; Optional = $true; Tag = "v0.7.1"
      Sha256 = "29FB2573C899AC378A41FF52CD652AB26494D7911CE5C524EA1F49273F492E76"
-     Used = "optional for pfUI Octo, OctoBG"
+     Used = "optional for UpsiUI, OctoBG"
      About = "Optional. World markers, minimap icons, a transmog fix, a bigger cursor and more." },
   # (3.5.0, 22 Dec 2026, user: "could we keep both options on table for people and let them choose ingame") our own
   # small DLL (source ~/tools/OctoGfx) + DXVK 3.2 from its makers' release, in <game>\dxvk3. The game's own d3d9.dll is
-  # never touched and stays the one in use until New is picked in pfUI Octo.
+  # never touched and stays the one in use until New is picked in UpsiUI.
   @{ Name = "Graphics choice"; Local = "OctoGfx.dll"; File = "OctoGfx.dll"; Ours = $true; Tag = "2 + DXVK 3.2"
      Sha256 = "EBAEC725CD3D62DCD964FDFF84B2BE3EFF6E2ABF550BA395FECC920FEA103F65"
      Extras = @(@{ Path = "dxvk3\d3d9.dll"; Url = "https://github.com/doitsujin/dxvk/releases/download/v3.2/dxvk-3.2.tar.gz"; Must = $true
                    PackSha256 = "17449ED21602377971289EB2984750699825AC1BAC3BBFA2426B2BBA0F355692"; Inside = "dxvk-3.2/x32/d3d9.dll"
                    Sha256 = "6DB168CD45C664E8143D69936F5F70BBB7E1F51E806537E1B95F21843BF2EDFB" })
      Page = "https://github.com/doitsujin/dxvk/releases"
-     Used = "pfUI Octo"
-     About = "Pick the graphics version in game (pfUI Octo: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). If New fails to start twice in a row, the game goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
+     Used = "UpsiUI"
+     About = "Pick the graphics version in game (UpsiUI: Settings > Performance > Graphics version). Standard is the one you have now and stays on until you change it. New is DXVK 3.2, made for less stutter and fewer memory crashes (19 MB download). If New fails to start twice in a row, the game goes back to Standard by itself. AMD RX 5000 / 6000 cards: stay on Standard." },
   # ---- optional extras: DmorphHelper first (2.0.0, moved out of ours), then the Vanilla Addon Index's DLL list ----
   @{ Name = "DmorphHelper"; File = "DmorphHelper.dll"; DMorph = $true; Helper = "DmorphOcto"; Source = "helper\DmorphHelper.dll"; Script = "tools\install_helper.ps1"
      Used = "DmorphOcto"; From = "bdot89, with DmorphOcto"; Page = "https://github.com/bdot89/DmorphOcto"
      About = "For DmorphOcto: weapon glows, your own skin / face / hair, sizes and more. Comes with DmorphOcto and is put in by its own installer." },
-  # (unticked unless you tick it, as in pfUI Octo's installer: it changes how often the game may search the auction house)
+  # (unticked unless you tick it, as in UpsiUI's installer: it changes how often the game may search the auction house)
   @{ Name = "AuctionQueryThrottle"; Repo = "brues-code/AuctionQueryThrottle"; File = "AuctionQueryThrottle.dll"; From = "brues-code, GitHub"; Tag = "v1.2.0"
      Sha256 = "720B7AD72941206249DF23CB9D36ADDAFA2634F190081F7B33834B84AF184F5E"
      About = "Your call (off unless you tick it): lifts the game's 5-second wait between auction house searches, so the next search goes as soon as the server answers." },
@@ -831,12 +831,12 @@ function Test-Removed([string]$game, $files, $say) {
 # (1.3.0) a "Play OctoWoW" desktop shortcut that starts the game through VanillaFixes.exe (it finds WoW.exe in
 # its own folder - nothing has to be dragged onto it). Starting WoW.exe itself loads no DLLs.
 # $script:DESKTOP can be set for tests. Returns $true when it made or fixed the shortcut.
-# (2.7.0, 6 Dec 2026, user: raid marks over heads must follow the set picked in pfUI Octo's menu) the shortcut runs
-# <game>\Play OctoWoW.cmd: pfUI Octo's tools\Sync-RaidMarks.ps1 first (puts the picked set in as Data\patch-!.mpq - the
-# game reads Data only when it starts), then VanillaFixes.exe. Without pfUI Octo it just starts the game.
+# (2.7.0, 6 Dec 2026, user: raid marks over heads must follow the set picked in UpsiUI's menu) the shortcut runs
+# <game>\Play OctoWoW.cmd: UpsiUI's tools\Sync-RaidMarks.ps1 first (puts the picked set in as Data\patch-!.mpq - the
+# game reads Data only when it starts), then VanillaFixes.exe. Without UpsiUI it just starts the game.
 $PLAYCMD = @'
 @echo off
-rem Octo Installer: starts OctoWoW. pfUI Octo's raid marks over heads follow the set picked in its menu first.
+rem Octo Installer: starts OctoWoW. UpsiUI's raid marks over heads follow the set picked in its menu first.
 if exist "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" -Quiet
 start "" "%~dp0VanillaFixes.exe"
 '@
@@ -855,7 +855,7 @@ function New-PlayShortcut([string]$game, [bool]$check, $say) {
     $old = $sh.CreateShortcut($lnk)
     if ($old.TargetPath -ieq $cmd) { return $false }
   }
-  if ($check) { & $say "Desktop shortcut ""Play OctoWoW"" (puts pfUI Octo's picked raid marks in, then starts the game through VanillaFixes): would be made." "info"; return $false }
+  if ($check) { & $say "Desktop shortcut ""Play OctoWoW"" (puts UpsiUI's picked raid marks in, then starts the game through VanillaFixes): would be made." "info"; return $false }
   [IO.File]::WriteAllText($cmd, $cmdText)
   $s = $sh.CreateShortcut($lnk)
   $s.TargetPath = $cmd
@@ -902,8 +902,8 @@ function Set-DxvkConf([string]$game, [bool]$check, $say) {
 }
 
 # (2.6.0, 6 Dec 2026, user: the mark over a head is "the wrong picture" with nameplates off.) The game draws that
-# raid mark itself from Interface\TargetingFrame\UI-RaidTargetingIcons.blp (only patch.MPQ has it), so pfUI Octo's
-# Art page can't reach it. installer\RaidMarks.mpq holds pfUI Octo's Relics marks as that file (made by pfUI's
+# raid mark itself from Interface\TargetingFrame\UI-RaidTargetingIcons.blp (only patch.MPQ has it), so UpsiUI's
+# Art page can't reach it. installer\RaidMarks.mpq holds UpsiUI's Relics marks as that file (made by pfUI's
 # tools\MakeMarkMpq); it goes in as Data\patch-!.mpq (a symbol name: loads before the letter patches, so it never
 # hides anything of theirs). Pinned by SHA-256; a patch-!.mpq that isn't one of ours is left alone. Deleting the
 # file gives the game's own marks back. The game reads Data only when it starts.
@@ -911,7 +911,7 @@ $MARKSMPQ = "patch-!.mpq"
 $MARKSSHA = "A5651211D20D69267223FA35332966DA827F03147F461BFE9152A981C6695BEA"
 $MARKSOLD = @()   # earlier shipped versions' hashes (replaced without asking)
 function Install-RaidMarks([string]$game, [bool]$check, $say) {
-  # (2.7.0) with pfUI Octo 1.4.25+ in the game: its own Sync-RaidMarks.ps1 puts in the set picked in its menu
+  # (2.7.0) with UpsiUI 1.4.25+ in the game: its own Sync-RaidMarks.ps1 puts in the set picked in its menu
   $sync = Join-Path $game "Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1"
   if (Test-Path -LiteralPath $sync) {
     $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $sync, "-GameDir", $game)
@@ -930,20 +930,20 @@ function Install-RaidMarks([string]$game, [bool]$check, $say) {
     $have = Get-Sha $dst
     if ($have -eq $MARKSSHA) { return $false }
     if ($MARKSOLD -notcontains $have) {
-      & $say "Raid marks over heads: Data\$MARKSMPQ is there but isn't ours - left alone (pfUI Octo's marks over heads not put in)." "warn"
+      & $say "Raid marks over heads: Data\$MARKSMPQ is there but isn't ours - left alone (UpsiUI's marks over heads not put in)." "warn"
       return $false
     }
   }
-  if ($check) { & $say "Raid marks over heads: pfUI Octo's marks (Data\$MARKSMPQ) would be put in, so they show without nameplates too." "info"; return $false }
+  if ($check) { & $say "Raid marks over heads: UpsiUI's marks (Data\$MARKSMPQ) would be put in, so they show without nameplates too." "info"; return $false }
   Copy-Item -LiteralPath $src -Destination $dst -Force
-  & $say "Raid marks over heads: pfUI Octo's marks put in (Data\$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back." "good"
+  & $say "Raid marks over heads: UpsiUI's marks put in (Data\$MARKSMPQ) - the game shows them from its next start. Delete that file to get the game's own marks back." "good"
   return $true
 }
 
-# ------------------------------------------------------------------ PC report for pfUI Octo (2.3.0)
+# ------------------------------------------------------------------ PC report for UpsiUI (2.3.0)
 # (5 Dec 2026, user: "recommended PC setup for the best FPS in the performance tab ... it detects your gfx card and if
 # you are on windows or not ... tell them if it detects a wrong setting".) The game's Lua can't see the graphics card or
-# Windows, so this writes what it finds as a tiny addon, Interface\AddOns\OctoPC (global OCTO_PC), and pfUI Octo's
+# Windows, so this writes what it finds as a tiny addon, Interface\AddOns\OctoPC (global OCTO_PC), and UpsiUI's
 # Settings > Performance > "Best FPS for your PC" reads it. Written whenever the window opens on a game folder, after
 # Install / update, at the Windows-start update check, and with -PcReport. Nothing is changed on the PC; it only reads.
 $PCPOWER = @{ "381b4222-f694-41f0-9685-ff5bb260df2e" = "balanced"; "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c" = "high";
@@ -1113,10 +1113,10 @@ function Write-PcReport([string]$game) {
   if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
   [IO.File]::WriteAllLines((Join-Path $dir "OctoPC.toc"), [string[]]@(
     "## Interface: 11200", "## Title: |cff33ccffOcto|r PC check",
-    "## Notes: Your graphics card and Windows settings, written by the Octo Installer for pfUI Octo's Settings > Performance. Only data, no code that runs.",
+    "## Notes: Your graphics card and Windows settings, written by the Octo Installer for UpsiUI's Settings > Performance. Only data, no code that runs.",
     "## Author: Octo Installer", "OctoPC.lua"))
   # (2.3.1) the first line in brackets: "," binds before "+", which glued all three into one comment line
-  $head = @(("-- Written by the Octo Installer on " + (Get-Date -Format "yyyy-MM-dd HH:mm") + ". Read by pfUI Octo (Settings > Performance > Best FPS for your PC)."),
+  $head = @(("-- Written by the Octo Installer on " + (Get-Date -Format "yyyy-MM-dd HH:mm") + ". Read by UpsiUI (Settings > Performance > Best FPS for your PC)."),
     "-- Made again each time the Octo Installer opens. Delete this folder if you don't want it.", "OCTO_PC = {")
   [IO.File]::WriteAllLines((Join-Path $dir "OctoPC.lua"), [string[]]($head + $pcOut.ToArray() + @("}")))
   return $true
@@ -1306,11 +1306,11 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
   } finally {
     Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
   }
-  # pfUI Octo itself comes through OctoLauncher's Addons tab (it updates it from there)
+  # UpsiUI itself comes through OctoLauncher's Addons tab (it updates it from there)
   if (-not (Test-Path (Join-Path $game "Interface\AddOns\pfUI\pfUI.toc"))) {
-    & $say "pfUI Octo is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI" "info"
+    & $say "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI" "info"
   }
-  # (2.3.0) the PC report pfUI Octo reads
+  # (2.3.0) the PC report UpsiUI reads
   if (-not $check) { try { [void](Write-PcReport $game) } catch { } }
   $made = $false
   try { $made = @(New-PlayShortcut $game $check $say)[-1] -eq $true } catch { & $say ("Could not make the desktop shortcut: {0}" -f $_.Exception.Message) "dim" }
@@ -1342,7 +1342,7 @@ $ADDONFILE = "OctoInstaller-addons.json"
 # (user: "Our pfui WDI octo BG / dmorph links should all be there as standard ... tickable") always in the list, with
 # a tick box; Folder = the folder it lands in. (OctoBG: bdot89/OctoBG, public; 3.2.2 moved off the old octowow-bg, stuck at 1.1.0)
 $OURADDONS = @(
-  @{ Name = "pfUI Octo"; Folder = "pfUI"; Url = "https://github.com/bdot89/pfUI"; About = "the whole UI, 25 addons in one" },
+  @{ Name = "UpsiUI"; Folder = "pfUI"; Url = "https://github.com/bdot89/pfUI"; About = "the whole UI, 26 addons in one (was pfUI Octo)" },
   @{ Name = "WhoDidIt"; Folder = "WhoDidIt"; Url = "https://github.com/bdot89/WhoDidIt"; About = "death recaps, meters, rankings" },
   @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/OctoBG"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
@@ -1408,6 +1408,12 @@ function Get-Latest($a) {
 }
 
 # the addon list kept in the game folder
+# (UpsiUI, 24 Dec 2026) our pfUI Octo is called UpsiUI now; its folder and repository are still pfUI. Only ours: the
+# original pfUI by Shagu, added by its own link, keeps its name.
+function Get-ShownName($r, [string]$name) {
+  if ($name -ieq "pfUI" -and $r.Host -eq "github.com" -and $r.Owner -ieq "bdot89" -and $r.Repo -match '^pfUI(-Octo)?$') { return "UpsiUI" }
+  return $name
+}
 function Read-AddonList([string]$game) {
   $list = New-Object System.Collections.ArrayList
   $f = Join-Path $game $ADDONFILE
@@ -1420,6 +1426,7 @@ function Read-AddonList([string]$game) {
     $h = @{}
     foreach ($p in $o.PSObject.Properties) { $h[$p.Name] = $p.Value }
     $h.Folders = @($h.Folders | Where-Object { $_ })
+    $h.Name = Get-ShownName $h $h.Name
     # (2.9.2) BigWigs now comes from the GitHub mirror (octowow.st blocks the installer on Windows): an old entry
     # moves over, and its old commit id makes it count as "update ready" so the mirror's copy goes in
     if ($h.Host -eq "octowow.st" -and $h.Owner -eq "Hapto" -and $h.Repo -eq "Bigwigs") {
@@ -1555,12 +1562,12 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
         Copy-Item -Path $c.FullName -Destination $dst -Recurse -Force
       }
       $ver = Get-TocVersion (Join-Path $dst ($f.Name + ".toc"))
-      & $say ("  {0}{1}: {2}." -f $f.Name, $(if ($ver) { " " + $ver } else { "" }), $(if ($was) { "updated (the old one is in DLL-backups\AddOns)" } else { "installed in Interface\AddOns" })) "good"
+      & $say ("  {0}{1}: {2}." -f (Get-ShownName $rec $f.Name), $(if ($ver) { " " + $ver } else { "" }), $(if ($was) { "updated (the old one is in DLL-backups\AddOns)" } else { "installed in Interface\AddOns" })) "good"
       Add-NestedAddonLinks $addons $dst $f.Name $say
     }
     $mainToc = Join-Path $addons ($found[0].Name + "\" + $found[0].Name + ".toc")
     $rec.Folders = @($found | ForEach-Object { $_.Name })
-    $rec.Name = $found[0].Name
+    $rec.Name = Get-ShownName $rec $found[0].Name
     $rec.Version = Get-TocVersion $mainToc
     $rec.Sha = $latest.Sha
     $rec.Date = $latest.Date
@@ -2355,7 +2362,7 @@ if ($PackCmd) {
   } catch { Write-Host ("Not done: " + $_.Exception.Message); exit 1 }
 }
 
-# (2.3.0) -PcReport: write Interface\AddOns\OctoPC for pfUI Octo and stop (no window)
+# (2.3.0) -PcReport: write Interface\AddOns\OctoPC for UpsiUI and stop (no window)
 if ($PcReport) {
   $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
   if (Write-PcReport $g) { Write-Host ("PC report written to " + (Join-Path $g "Interface\AddOns\OctoPC")); exit 0 }
@@ -2604,7 +2611,7 @@ $script:into = $pageDll
 Label ("Close the game, tick the DLLs you want (the ones our addons need are ticked already) and press Install / update.`n" +
        "Then start the game from OctoLauncher, or the ""Play OctoWoW"" desktop shortcut this makes.") 22 0 $W 44 $fg | Out-Null
 $oursHead = Label "For our addons" 22 0 150 22 $green $bold
-$oursHint = Label "pfUI Octo, OctoBG and the rest use these - ticked to start with (WeirdUtils is optional)." 172 0 ($W - 150) 22 $dim
+$oursHint = Label "UpsiUI, OctoBG and the rest use these - ticked to start with (WeirdUtils is optional)." 172 0 ($W - 150) 22 $dim
 $moreHead = Label "Optional extras" 22 0 150 22 $accent $bold
 $moreHint = Label "Your own DLLs (blue, add one below), DmorphOcto's helper, the Vanilla Addon Index's list. Right-click: its page." 172 0 ($W - 150) 22 $dim
 $menu = New-Object Windows.Forms.ContextMenuStrip
@@ -3075,7 +3082,7 @@ $winBtn.Add_Click({
     return
   }
   $lines = ($ch | ForEach-Object { "  - " + $_.What }) -join "`n"
-  $q = "These Windows settings would change for the most FPS:`n`n$lines`n`nOnly your own user's settings, no admin. The old values are saved - press this button again later to put them back. Your graphics card's app (NVIDIA / AMD) is not touched: pfUI Octo's Performance page lists those steps.`n`nChange them now?"
+  $q = "These Windows settings would change for the most FPS:`n`n$lines`n`nOnly your own user's settings, no admin. The old values are saved - press this button again later to put them back. Your graphics card's app (NVIDIA / AMD) is not touched: UpsiUI's Performance page lists those steps.`n`nChange them now?"
   if ([Windows.Forms.MessageBox]::Show($form, $q, "Set up Windows", "YesNo", "Question") -ne "Yes") { return }
   Set-Busy $true
   try {
@@ -3134,7 +3141,7 @@ function Refresh-State {
       $dirState.Text = "WoW.exe found, no dlls.txt yet (a fresh install) - the DLLs tab's Install / update makes it, and sets up VanillaFixes if needed."
       $dirState.ForeColor = $green
     }
-    # (2.3.0) the PC report for pfUI Octo, once per folder each time the window is open
+    # (2.3.0) the PC report for UpsiUI, once per folder each time the window is open
     if ($script:pcFor -ne $g) { $script:pcFor = $g; try { [void](Write-PcReport $g) } catch { } }
     # (3.3.2, MarcoH: two game folders) a new folder is remembered at once, and the packs tab reads ITS status
     # (before, both waited for an install or update, so the window kept showing the old folder's packs)
