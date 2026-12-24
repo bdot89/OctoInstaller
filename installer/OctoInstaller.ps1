@@ -837,7 +837,9 @@ function Test-Removed([string]$game, $files, $say) {
 $PLAYCMD = @'
 @echo off
 rem Octo Installer: starts OctoWoW. UpsiUI's raid marks over heads follow the set picked in its menu first.
-if exist "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" -Quiet
+set "UPSI=%~dp0Interface\AddOns\UpsiUI\tools\Sync-RaidMarks.ps1"
+if not exist "%UPSI%" set "UPSI=%~dp0Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1"
+if exist "%UPSI%" powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%UPSI%" -Quiet
 start "" "%~dp0VanillaFixes.exe"
 '@
 function New-PlayShortcut([string]$game, [bool]$check, $say) {
@@ -912,7 +914,8 @@ $MARKSSHA = "A5651211D20D69267223FA35332966DA827F03147F461BFE9152A981C6695BEA"
 $MARKSOLD = @()   # earlier shipped versions' hashes (replaced without asking)
 function Install-RaidMarks([string]$game, [bool]$check, $say) {
   # (2.7.0) with UpsiUI 1.4.25+ in the game: its own Sync-RaidMarks.ps1 puts in the set picked in its menu
-  $sync = Join-Path $game "Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1"
+  $sync = Join-Path $game "Interface\AddOns\UpsiUI\tools\Sync-RaidMarks.ps1"
+  if (-not (Test-Path -LiteralPath $sync)) { $sync = Join-Path $game "Interface\AddOns\pfUI\tools\Sync-RaidMarks.ps1" }
   if (Test-Path -LiteralPath $sync) {
     $a = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $sync, "-GameDir", $game)
     if ($check) { $a += "-Check" }
@@ -1307,8 +1310,9 @@ function Invoke-Install([string]$game, $picked, [bool]$check, $say) {
     Remove-Item -Recurse -Force $temp -ErrorAction SilentlyContinue
   }
   # UpsiUI itself comes through OctoLauncher's Addons tab (it updates it from there)
-  if (-not (Test-Path (Join-Path $game "Interface\AddOns\pfUI\pfUI.toc"))) {
-    & $say "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI" "info"
+  if (-not $check) { try { [void](Move-ToUpsiUI $game $say) } catch { & $say ("UpsiUI: its folder keeps the old name for now ({0})." -f (Get-Why $_)) "warn" } }
+  if (-not (Test-Path (Join-Path $game "Interface\AddOns\UpsiUI\UpsiUI.toc")) -and -not (Test-Path (Join-Path $game "Interface\AddOns\pfUI\pfUI.toc"))) {
+    & $say "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/UpsiUI" "info"
   }
   # (2.3.0) the PC report UpsiUI reads
   if (-not $check) { try { [void](Write-PcReport $game) } catch { } }
@@ -1342,7 +1346,7 @@ $ADDONFILE = "OctoInstaller-addons.json"
 # (user: "Our pfui WDI octo BG / dmorph links should all be there as standard ... tickable") always in the list, with
 # a tick box; Folder = the folder it lands in. (OctoBG: bdot89/OctoBG, public; 3.2.2 moved off the old octowow-bg, stuck at 1.1.0)
 $OURADDONS = @(
-  @{ Name = "UpsiUI"; Folder = "pfUI"; Url = "https://github.com/bdot89/pfUI"; About = "the whole UI, 26 addons in one (was pfUI Octo)" },
+  @{ Name = "UpsiUI"; Folder = "UpsiUI"; Url = "https://github.com/bdot89/UpsiUI"; About = "the whole UI, 26 addons in one (was pfUI Octo)" },
   @{ Name = "WhoDidIt"; Folder = "WhoDidIt"; Url = "https://github.com/bdot89/WhoDidIt"; About = "death recaps, meters, rankings" },
   @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/OctoBG"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
@@ -1408,11 +1412,52 @@ function Get-Latest($a) {
 }
 
 # the addon list kept in the game folder
-# (UpsiUI, 24 Dec 2026) our pfUI Octo is called UpsiUI now; its folder and repository are still pfUI. Only ours: the
-# original pfUI by Shagu, added by its own link, keeps its name.
+# (UpsiUI, 24 Dec 2026) our pfUI Octo is called UpsiUI now. Only ours: the original pfUI by Shagu, added by its own link,
+# keeps its name.
 function Get-ShownName($r, [string]$name) {
-  if ($name -ieq "pfUI" -and $r.Host -eq "github.com" -and $r.Owner -ieq "bdot89" -and $r.Repo -match '^pfUI(-Octo)?$') { return "UpsiUI" }
+  if ($name -ieq "pfUI" -and $r.Host -eq "github.com" -and $r.Owner -ieq "bdot89" -and $r.Repo -match '^(pfUI(-Octo)?|UpsiUI)$') { return "UpsiUI" }
   return $name
+}
+# (24 Dec 2026, user: "our folder everything should work from UpsiUI", "anyone who has it in the launcher already it will
+# just change") the game keeps an add-on's settings in WTF under the FOLDER's name. Copy-UpsiSettings: every saved pfUI.lua
+# also as UpsiUI.lua, where there is none yet (the old file stays), and a character that had it switched off keeps it off.
+# UpsiUI corrects the picture paths inside at its first start (its folder.lua).
+function Copy-UpsiSettings([string]$game, $say) {
+  $n = 0
+  $wtf = Join-Path $game "WTF\Account"
+  if (-not (Test-Path -LiteralPath $wtf)) { return 0 }
+  foreach ($f in @(Get-ChildItem -LiteralPath $wtf -Recurse -File -Filter "pfUI.lua" -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq "SavedVariables" })) {
+    $to = Join-Path $f.Directory.FullName "UpsiUI.lua"
+    if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $f.FullName -Destination $to; $n++ }
+  }
+  foreach ($f in @(Get-ChildItem -LiteralPath $wtf -Recurse -File -Filter "AddOns.txt" -ErrorAction SilentlyContinue)) {
+    $t = [IO.File]::ReadAllText($f.FullName)
+    if ($t -match '(?m)^pfUI: (\w+)' -and $t -notmatch '(?m)^UpsiUI: ') { [IO.File]::WriteAllText($f.FullName, $t.TrimEnd() + "`r`nUpsiUI: " + $Matches[1] + "`r`n") }
+  }
+  if ($n) { & $say ("  UpsiUI: your settings are there under the new name too ({0} files copied, the old ones stay)." -f $n) "good" }
+  return $n
+}
+# our add-on in a folder still called pfUI -> UpsiUI, OctoLauncher's copy too (its .git then points at the new address, so
+# the launcher goes on updating it). Only once the files in it can run under both names (2.0.0: UpsiUI.toc is there).
+function Move-ToUpsiUI([string]$game, $say) {
+  $old = Join-Path $game "Interface\AddOns\pfUI"; $new = Join-Path $game "Interface\AddOns\UpsiUI"
+  if (-not (Test-Path -LiteralPath (Join-Path $old "UpsiUI.toc")) -or -not (Test-Path -LiteralPath (Join-Path $old "folder.lua")) -or (Test-Path -LiteralPath $new)) { return $false }
+  if ((Test-GameRunning $game) -or (Test-LauncherRunning)) {
+    & $say "UpsiUI: its folder is still called pfUI. Close the game and OctoLauncher and press Install once more: it gets its new name, your settings come along." "info"
+    return $false
+  }
+  [void](Copy-UpsiSettings $game $say)
+  Move-Item -LiteralPath $old -Destination $new -ErrorAction Stop
+  $cfg = Join-Path $new ".git\config"
+  if (Test-Path -LiteralPath $cfg) {
+    $t = [IO.File]::ReadAllText($cfg)
+    [IO.File]::WriteAllText($cfg, ($t -replace '(?i)(github\.com/bdot89/)pfUI(-Octo)?(\.git)?(?=\s|$)', '${1}UpsiUI.git'))
+  }
+  $all = Read-AddonList $game; $mine = $false
+  foreach ($r in $all) { if ($r.Host -eq "github.com" -and $r.Owner -ieq "bdot89" -and $r.Repo -ieq "UpsiUI") { $r.Folders = @("UpsiUI"); $mine = $true } }
+  if ($mine) { Save-AddonList $game $all }
+  & $say "UpsiUI: its folder is called UpsiUI now (it was pfUI). Your settings came along." "good"
+  return $true
 }
 function Read-AddonList([string]$game) {
   $list = New-Object System.Collections.ArrayList
@@ -1439,6 +1484,12 @@ function Read-AddonList([string]$game) {
       $h.Repo = "OctoBG"; $h.Page = "https://github.com/bdot89/OctoBG"; $h.Branch = "main"; $h.Latest = ""; $h.Error = ""
       if (-not $h.Sha) { $h.Sha = "octowow-bg" }
     }
+    # (24 Dec 2026) ours moved from bdot89/pfUI to bdot89/UpsiUI: the old commit makes it count as "update ready", and the
+    # update puts it in a folder called UpsiUI (Install-GitAddon)
+    if ($h.Host -eq "github.com" -and $h.Owner -ieq "bdot89" -and $h.Repo -match '^pfUI(-Octo)?$') {
+      $h.Repo = "UpsiUI"; $h.Page = "https://github.com/bdot89/UpsiUI"; $h.Branch = ""; $h.Latest = ""; $h.Error = ""
+      if (-not $h.Sha) { $h.Sha = "pfui" }
+    }
     [void]$list.Add($h)
   }
   return ,$list
@@ -1455,10 +1506,10 @@ function Get-ShortDate([string]$iso) {
 
 # every addon in an unpacked download: each .toc's folder (the top-most one; a .toc inside an addon's own folder is a
 # library of it). Name = the .toc's name (Name_TBC.toc / Name-Classic.toc beside Name.toc = the same addon).
-function Find-AddonFolders([string]$root) {
+function Find-AddonFolders([string]$root, [string]$prefer = "") {
   $tocs = @(Get-ChildItem -Path $root -Recurse -File -Filter "*.toc" |
             Where-Object { $_.FullName -notmatch '\\\.git' } |
-            Sort-Object { ($_.FullName -split '\\').Count }, { $_.Name.Length })
+            Sort-Object { ($_.FullName -split '\\').Count }, { $_.BaseName -ine $prefer }, { $_.Name.Length })   # (a .toc called like the repository first: UpsiUI has pfUI.toc too)
   $picked = @()
   foreach ($t in $tocs) {
     $dir = $t.Directory.FullName
@@ -1532,7 +1583,7 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
     $un = Join-Path $temp "x"
     try { [IO.Compression.ZipFile]::ExtractToDirectory($zpath, $un) }
     catch { throw ("{0}: couldn't unpack the download - {1}" -f $label, (Get-Why $_)) }
-    $found = @(Find-AddonFolders $un)
+    $found = @(Find-AddonFolders $un $rec.Repo)
     if ($found.Count -eq 0) { throw ("{0}: there's no addon in it (no .toc file) - is it a WoW addon's page?" -f $label) }
     # folders that are not ours to replace
     foreach ($f in $found) {
@@ -1544,6 +1595,10 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
       }
       $other = @($all | Where-Object { $_ -ne $rec -and @($_.Folders) -contains $f.Name })
       if ($other.Count -gt 0) { throw ("{0}: the {1} folder comes from {2} already - remove that one first." -f $label, $f.Name, $other[0].Page) }
+    }
+    if ($rec.Owner -ieq "bdot89" -and $rec.Repo -ieq "UpsiUI") {
+      if (Test-GameRunning $game) { throw "UpsiUI: close the game first, then try again (its settings are copied to the new folder name)." }
+      [void](Copy-UpsiSettings $game $say)
     }
     $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
     # folders the old version had but this one hasn't: out (into the backups)

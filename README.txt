@@ -27,7 +27,7 @@ FRESH INSTALL - THE WHOLE SETUP, IN ORDER
      SUPERWOW AND WINDOWS DEFENDER below, or use OctoLauncher's "Restore blocked
      files", then press Install / update again.
   6. Add UpsiUI in the launcher: OctoLauncher > Addons > Add custom git addon >
-     paste  https://github.com/bdot89/pfUI  > Install. The launcher keeps it up
+     paste  https://github.com/bdot89/UpsiUI  > Install. The launcher keeps it up
      to date from then on. Use exactly that link.
   7. Start the game from OctoLauncher, or with the "Play OctoWoW" shortcut the
      tool puts on your desktop. The first time after new DLLs went in,

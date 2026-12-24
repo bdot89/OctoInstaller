@@ -77,7 +77,7 @@ New OctoWoW install, or the DLLs or addons don't work? Do these in order.
    - puts in **SuperWoW**, which the launcher doesn't install.
 5. If the tool says a file is **missing** afterwards, your antivirus removed it: see *SuperWoW and Windows Defender* below, or use OctoLauncher's **Restore blocked files**, then press Install / update again.
 6. **Add UpsiUI:** tick it in this tool's **Addons** tab and press Install. Or in the launcher: OctoLauncher > **Addons** > **Add custom git addon** > paste
-   **`https://github.com/bdot89/pfUI`** > **Install**. The launcher then keeps it up to date. (Use that exact link: it is the repository the launcher can read. The *pfUI-Octo* repository is where the releases are.)
+   **`https://github.com/bdot89/UpsiUI`** > **Install**. The launcher then keeps it up to date. Already have it as **pfUI**? Leave it: **Check for updates** in the launcher brings the new version, and this tool then gives the folder its new name, settings included (close the game and OctoLauncher first).
 7. Start the game **from OctoLauncher**, or with the **Play OctoWoW** shortcut the tool puts on your desktop. The first time after new DLLs went in, VanillaFixes may ask you to confirm the DLL list: say yes.
 
 ## Starting the game (old installs too)
@@ -285,7 +285,7 @@ It only needs `bash` and `curl`. You can also unzip the [latest release](https:/
 
 **Good to know on Linux**
 
-- **UpsiUI:** with OctoLauncher, add `https://github.com/bdot89/pfUI` as a custom git addon, as above. Without the launcher, unzip `pfUI.zip` from the [UpsiUI releases](https://github.com/bdot89/pfUI-Octo/releases/latest) into `Interface/AddOns`.
+- **UpsiUI:** with OctoLauncher, add `https://github.com/bdot89/UpsiUI` as a custom git addon, as above. Without the launcher, unzip `UpsiUI.zip` from the [UpsiUI releases](https://github.com/bdot89/UpsiUI/releases/latest) into `Interface/AddOns`.
 - Folders with odd upper/lower case (`Interface/Addons`, `Nampower.dll`) are found and used as they are.
 - The first start after new DLLs, VanillaFixes may ask you to confirm the DLL list once: say yes.
 - **WowPresence** (Discord status) only reaches Discord on Linux through a Wine-to-Discord bridge such as *rpc-bridge* or *wine-discord-ipc-bridge*. The rest of the DLLs don't need anything extra.

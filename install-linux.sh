@@ -1528,10 +1528,29 @@ if [ $CHECK = 0 ] && [ -f "$LIST" ]; then
   [ -n "$loff" ] && say bad "OctoLauncher has these mods switched off: $loff. While they are off it takes them out of dlls.txt again when you press Play. In OctoLauncher open Mods, switch them on and press Apply."
 fi
 
-# UpsiUI itself
-if [ $WANT_DLLS = 1 ] && [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ]; then
-  say info "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/pfUI"
-  say info "  (no launcher? unzip pfUI.zip from https://github.com/bdot89/pfUI-Octo/releases/latest into Interface/AddOns)"
+# UpsiUI itself. Its folder used to be called pfUI: once the files in it run under both names (UpsiUI.toc is there) it gets
+# the new one. The game keeps settings under the folder's name, so each pfUI.lua is copied to UpsiUI.lua first (the old ones
+# stay); OctoLauncher's copy (.git) is pointed at the new address, so the launcher goes on updating it.
+upsi_folder() {
+  local old new f d n=0
+  old=$(ci_path "$ADDONS" pfUI); new="$ADDONS/UpsiUI"
+  [ -f "$old/UpsiUI.toc" ] && [ -f "$old/folder.lua" ] && [ ! -e "$(ci_path "$ADDONS" UpsiUI)" ] || return 0
+  if command -v pgrep >/dev/null 2>&1 && pgrep -if 'wow\.exe|octolauncher' 2>/dev/null | grep -qvx "$$"; then
+    say info "UpsiUI: its folder is still called pfUI. Close the game and OctoLauncher and run this again: it gets its new name, your settings come along."
+    return 0
+  fi
+  while IFS= read -r f; do
+    d=$(dirname "$f")
+    [ -e "$d/UpsiUI.lua" ] || { cp -p "$f" "$d/UpsiUI.lua" || return 1; n=$((n + 1)); }
+  done < <(find "$(ci_path "$GAME" WTF/Account)" -type f -path '*/SavedVariables/pfUI.lua' 2>/dev/null)
+  mv "$old" "$new" || return 1
+  [ -f "$new/.git/config" ] && sed -i.bak -E 's#(github\.com/bdot89/)pfUI(-Octo)?(\.git)?[[:space:]]*$#\1UpsiUI.git#' "$new/.git/config" && rm -f "$new/.git/config.bak"
+  say good "UpsiUI: its folder is called UpsiUI now (it was pfUI). Your settings came along ($n files)."
+}
+[ $CHECK = 0 ] && { upsi_folder || say warn "UpsiUI: its folder keeps the old name for now."; }
+if [ $WANT_DLLS = 1 ] && [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ] && [ ! -f "$(ci_path "$ADDONS" UpsiUI/UpsiUI.toc)" ]; then
+  say info "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/UpsiUI"
+  say info "  (no launcher? unzip UpsiUI.zip from https://github.com/bdot89/UpsiUI/releases/latest into Interface/AddOns)"
 fi
 
 # ------------------------------------------------------------------ starting the game
