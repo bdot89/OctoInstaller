@@ -1544,7 +1544,11 @@ upsi_folder() {
     [ -e "$d/UpsiUI.lua" ] || { cp -p "$f" "$d/UpsiUI.lua" || return 1; n=$((n + 1)); }
   done < <(find "$(ci_path "$GAME" WTF/Account)" -type f -path '*/SavedVariables/pfUI.lua' 2>/dev/null)
   mv "$old" "$new" || return 1
-  [ -f "$new/.git/config" ] && sed -i.bak -E 's#(github\.com/bdot89/)pfUI(-Octo)?(\.git)?[[:space:]]*$#\1UpsiUI.git#' "$new/.git/config" && rm -f "$new/.git/config.bak"
+  # (through a second file: a Mac's sed changes a file in place in another way than Linux's)
+  if [ -f "$new/.git/config" ] && sed -E 's#(github\.com/bdot89/)pfUI(-Octo)?(\.git)?[[:space:]]*$#\1UpsiUI.git#' "$new/.git/config" >"$new/.git/config.new"; then
+    cat "$new/.git/config.new" >"$new/.git/config"
+  fi
+  rm -f "$new/.git/config.new"
   say good "UpsiUI: its folder is called UpsiUI now (it was pfUI). Your settings came along ($n files)."
 }
 [ $CHECK = 0 ] && { upsi_folder || say warn "UpsiUI: its folder keeps the old name for now."; }
