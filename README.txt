@@ -90,8 +90,9 @@ OPTIONAL EXTRAS (from the Vanilla Addon Index's DLL list, unticked)
   LockPort      warlock summoning with Auto Summon (+ the LockPort addon)
   OctoBus       zeppelin and boat timers: ZepSense.dll + the OctoBus addon
   TotemCircles  totem ranges as circles on the ground (+ its addon)
-  WoWTranslate  chat translation Chinese / Japanese / Korean / Russian <-> English
-                through Google Translate (+ its addon and cacert.pem)
+  Chat translator  Russian and Chinese chat in your language, and yours in theirs.
+                Built into UpsiUI: turn it on in the game, Chat > Translator. It is
+                WoWTranslate.dll + cacert.pem (without UpsiUI also its own addon)
   WowPresence   your character and zone in Discord (+ WowPresence.exe). Needs your
                 own Discord Application ID in WowPresence\discord_application_id.
   An addon that comes with a DLL goes into Interface\AddOns; the old one is kept

@@ -148,7 +148,7 @@ From the [Vanilla Addon Index](https://vanilla-addon-index.github.io/?type=dll)'
 | [LockPort](https://octowow.st/git/OEVG/LockPort) | Warlock summoning with Auto Summon, with the LockPort addon |
 | [OctoBus](https://octowow.st/git/OEVG/Octobus) | Zeppelin and boat timers: [ZepSense.dll](https://github.com/Phridgey/OctoBus) and the OctoBus addon |
 | [TotemCircles](https://octowow.st/git/veber01/Octo-TotemCircles) | Totem ranges as circles on the ground, with its addon |
-| [WoWTranslate](https://github.com/jhinzuo2/wow-translate) | Chat translation (Chinese, Japanese, Korean, Russian and English) through Google Translate, with its addon and `cacert.pem` |
+| Chat translator ([WoWTranslate](https://github.com/jhinzuo2/wow-translate)) | Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: turn it on in the game, Chat > Translator. The DLL and `cacert.pem`; without UpsiUI also its own addon |
 | [WowPresence](https://octowow.st/git/Dusk/WowPresence) | Your character and zone in Discord, with `WowPresence.exe`. Needs your own Discord Application ID in `WowPresence\discord_application_id` |
 
 **Left out of the index's list, and why**

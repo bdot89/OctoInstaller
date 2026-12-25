@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.6.1"
+$VERSION = "3.6.2"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -131,12 +131,12 @@ $DLLS = @(
   @{ Name = "TotemCircles"; Repo = "veber01/Octo-TotemCircles"; Api = $OCTOGIT; Site = "octowow.st/git/"; File = "TotemCircles.dll"; Addon = "TotemCircles"; From = "veber01, octowow.st"; Tag = "v0.5"
      Sha256 = "5F8E9965D1B0E0847B7D2F31C1F08B22BF1E891DF000B86AAC818B74B8A0E42D"
      About = "For shamans: shows your totems' ranges as circles on the ground. Comes with the TotemCircles addon." },
-  @{ Name = "WoWTranslate"; Repo = "jhinzuo2/wow-translate"; File = "WoWTranslate.dll"; Addon = "WoWTranslate"; From = "jhinzuo2, GitHub"; Tag = "v1.5"
+  @{ Name = "Chat translator"; Repo = "jhinzuo2/wow-translate"; File = "WoWTranslate.dll"; Addon = "WoWTranslate"; BuiltIn = "UpsiUI_Translate"; From = "jhinzuo2, GitHub"; Tag = "v1.5"
      Sha256 = "81449935B0532A8AAC9FD642E4E4B1DC499732ED042D34545383044E7C0D17EA"
      # (curl's dated copy of the certificate list, not the one that changes)
      Extras = @(@{ Path = "cacert.pem"; Url = "https://curl.se/ca/cacert-2026-11-05.pem"; Keep = $true; Text = "BEGIN CERTIFICATE"
                    Sha256 = "427C064216761A1E72A8B30F0D954D08CB6E4435A82091FB865AFD20C8497285" })
-     About = "Translates chat between Chinese (also Japanese, Korean, Russian) and English, both ways, through Google Translate. Comes with its addon." },
+     About = "Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: tick this, then turn it on in the game (Chat > Translator). Only for people who want it. Without UpsiUI it brings the WoWTranslate addon." },
   @{ Name = "WowPresence"; Repo = "Dusk/WowPresence"; Api = $OCTOGIT; Site = "octowow.st/git/"; File = "WowPresence.dll"; From = "Dusk, octowow.st"; Tag = "v1.3"
      Sha256 = "8114DE12C2A497FD0E185E94367F583F576EB650DE4A1FC7011A68B88B5D51D2"
      Extras = @(@{ Path = "WowPresence.exe"; Sha256 = "BBE039D4D9BF14F7ECCE680556E02705CD56F3CE4C3BDF3B47C2FC397A680910" },
@@ -337,13 +337,25 @@ function Find-GameDir {
   return ""
 }
 
+# the addon that goes with a DLL. (3.6.2, 25 Dec 2026, user: "easy and bullet proof, the dll only goes to people who select it")
+# UpsiUI has the chat translator's game side built in: then the DLL goes in alone, and a WoWTranslate addon that is there is left as it is
+function Get-DllAddon($d, [string]$game) {
+  if ($d.BuiltIn) {
+    foreach ($u in "UpsiUI", "pfUI") {
+      if (Test-Path -LiteralPath (Join-Path $game ("Interface\AddOns\{0}\ondemand\{1}\{1}.toc" -f $u, $d.BuiltIn))) { return "" }
+    }
+  }
+  return $d.Addon
+}
+
 # what the game folder holds for one DLL, as a short line
 function Get-Have($d, [string]$game) {
   if (-not (Test-GameDir $game)) { return "" }
   $target = Join-Path $game $d.File
   if ($d.Helper -and -not (Test-Path (Join-Path $game ("Interface\AddOns\" + $d.Helper))) -and -not (Test-Path $target)) { return "needs " + $d.Helper }
   $addonThere = $true
-  if ($d.Addon) { $addonThere = Test-Path (Join-Path $game ("Interface\AddOns\{0}\{0}.toc" -f $d.Addon)) }
+  $addon = Get-DllAddon $d $game
+  if ($addon) { $addonThere = Test-Path (Join-Path $game ("Interface\AddOns\{0}\{0}.toc" -f $addon)) }
   # (16 Dec 2026, MarcoH) a DLL we keep in a sub-folder (dll\ducielperf.dll) put straight in the game folder by hand,
   # as DucielPerf's own guide says, and listed so in dlls.txt: it IS installed. Install moves it to its own place.
   $loose = $null
@@ -352,7 +364,7 @@ function Get-Have($d, [string]$game) {
     if ((Test-Path $lp) -and (Test-Path $list0) -and @(Get-Content $list0 | Where-Object { ($_.Trim() -replace '^\.\\', '') -ieq $leaf }).Count -gt 0) { $loose = $lp }
   }
   if ($loose) { $target = $loose }
-  if (-not (Test-Path $target)) { if ($d.Addon -and $addonThere) { return "addon only" } else { return "not installed" } }
+  if (-not (Test-Path $target)) { if ($addon -and $addonThere) { return "addon only" } else { return "not installed" } }
   $fv = (Get-Item $target).VersionInfo.FileVersion
   $bd = Get-BuildDate $target
   # (some builds carry a made-up date in their header, 1993 for WeirdUtils: not shown)
@@ -597,7 +609,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
     else { [void]$lines.Add($file); & $say ("{0}: added to dlls.txt." -f $file) "good" }
     $script:listChanged = $true
   }
-  if ($d.Addon) {
+  if (Get-DllAddon $d $game) {
     $from = $pkg
     if ($d.AddonZip) {
       try { $from = @(Get-Zip $d.AddonZip (Join-Path $temp ($name + "-addon")) $d.AddonSha256)[-1] }

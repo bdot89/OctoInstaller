@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.2.0"
+VERSION="2.2.1"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -167,8 +167,8 @@ pin 8e68dfbb64cf95fabf255b7c36679e4487db5336461fb9a1b966014df918d932
 add TotemCircles TotemCircles.dll release veber01/Octo-TotemCircles "$OCTOGIT" TotemCircles "" 0 "" \
   "For shamans: your totems' ranges as circles on the ground (+ its addon)." "" "https://octowow.st/git/veber01/Octo-TotemCircles" v0.5
 pin 5f8e9965d1b0e0847b7d2f31c1f08b22bf1e891df000b86aac818b74b8a0e42d
-add WoWTranslate WoWTranslate.dll release jhinzuo2/wow-translate "" WoWTranslate "" 0 "" \
-  "Translates chat Chinese / Japanese / Korean / Russian <-> English through Google Translate (+ its addon)." "" "https://github.com/jhinzuo2/wow-translate" v1.5
+add "Chat translator" WoWTranslate.dll release jhinzuo2/wow-translate "" WoWTranslate "" 0 "" \
+  "Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: tick this, then turn it on in the game (Chat > Translator). Without UpsiUI it brings the WoWTranslate addon." "" "https://github.com/jhinzuo2/wow-translate" v1.5
 pin 81449935b0532a8aac9fd642e4e4b1dc499732ed042d34545383044e7c0d17ea
 add WowPresence WowPresence.dll release Dusk/WowPresence "$OCTOGIT" "" "" 0 "" \
   "Your character and zone in Discord. Needs your own Discord Application ID." \
@@ -663,6 +663,14 @@ GAME=$(cd "$GAME" && pwd)
 say dim "Game folder: $GAME"
 LIST=$(ci_child "$GAME" dlls.txt)
 ADDONS=$(ci_path "$GAME" Interface/AddOns)
+# (2.2.1, 25 Dec 2026) UpsiUI has the chat translator's game side built in: the DLL goes in alone, a WoWTranslate addon that is
+# there is left as it is
+for ((i = 0; i < N; i++)); do
+  [ "${D_FILE[i]}" = WoWTranslate.dll ] || continue
+  for u in UpsiUI pfUI; do
+    if [ -f "$(ci_path "$ADDONS" "$u/ondemand/UpsiUI_Translate/UpsiUI_Translate.toc")" ]; then D_ADDON[i]=""; fi
+  done
+done
 
 # what the game folder holds for one DLL, as a short line
 have() { # index
@@ -705,8 +713,9 @@ if [ -n "$ONLY" ]; then
   pick_none
   IFS=',' read -r -a want <<<"$ONLY"
   for w in "${want[@]}"; do
-    w=$(printf '%s' "$w" | tr -d ' '); found=0
-    for ((i = 0; i < N; i++)); do [ "$(lower "${D_NAME[i]}")" = "$(lower "$w")" ] && { PICK[i]=1; found=1; }; done
+    w=$(lower "$(printf '%s' "$w" | tr -d ' ')"); found=0
+    [ "$w" = wowtranslate ] && w=chattranslator   # (its name until 2.2.1)
+    for ((i = 0; i < N; i++)); do [ "$(lower "$(printf '%s' "${D_NAME[i]}" | tr -d ' ')")" = "$w" ] && { PICK[i]=1; found=1; }; done
     [ $found = 1 ] || die "there's no DLL called '$w' in the list."
   done
 fi
@@ -945,12 +954,12 @@ put_extra() { # name src path-in-game keep
 install_extras() { # index pkg -> 0 when something was (or would be) put in
   local i=$1 pkg=$2 did=1 f p
   case "${D_NAME[i]}" in
-    WoWTranslate)
+    "Chat translator")
       if [ ! -f "$(ci_child "$GAME" cacert.pem)" ]; then
         if fetch "$CACERT_URL" "$TMP/cacert.pem" && grep -q "BEGIN CERTIFICATE" "$TMP/cacert.pem"; then
-          if pinned "$TMP/cacert.pem" "$CACERT_SHA"; then put_extra WoWTranslate "$TMP/cacert.pem" cacert.pem 1 && did=0
-          else refused WoWTranslate "$TMP/cacert.pem" "$CACERT_SHA"; fi
-        else say warn "WoWTranslate: couldn't get cacert.pem - $(why)"; fi
+          if pinned "$TMP/cacert.pem" "$CACERT_SHA"; then put_extra "Chat translator" "$TMP/cacert.pem" cacert.pem 1 && did=0
+          else refused "Chat translator" "$TMP/cacert.pem" "$CACERT_SHA"; fi
+        else say warn "Chat translator: couldn't get cacert.pem - $(why)"; fi
       fi ;;
     WowPresence)
       for p in WowPresence.exe:0 WowPresence/discord_application_id:1 WowPresence/discord_broadcast_flags:1; do
