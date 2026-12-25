@@ -2633,11 +2633,32 @@ function Copy-CoffeeLink {
 }
 # (25 Dec 2026, user: "make sure the button on hover says Support our projects! ... Big!") the big panel under the cup
 # while the mouse is on it: part of this window, so it never takes the focus; a click or leaving hides it.
+# (25 Dec 2026) the hours of work and the active hours: the same words and hours as OctoBG, UpsiUI and DMorph
+# (OctoBG\modules\Coffee.lua, Coffee.Active): 20-24 UTC, an hour earlier from April to October, shown in this PC's own
+# clock. Worked out here: nothing is asked or sent.
+$COFFEEWORK = "About 530 hours of work on all my add-ons"
+$COFFEEFROM = 20; $COFFEETO = 24
+function Get-CoffeeActive([datetime]$utc, [int]$offset) {   # $offset = this PC's minutes ahead of UTC
+  $now = $utc.Hour * 60 + $utc.Minute
+  $early = $(if ($utc.Month -gt 3 -and $utc.Month -lt 11) { 60 } else { 0 })
+  $from = ($COFFEEFROM * 60 - $early + $offset + 2880) % 1440
+  $to = ($COFFEETO * 60 - $early + $offset + 2880) % 1440
+  $mine = ($now + $offset + 2880) % 1440
+  $on = (($mine - $from + 1440) % 1440) -lt (($to - $from + 1440) % 1440)
+  $clock = "{0:00}:{1:00} - {2:00}:{3:00}" -f [Math]::Floor($from / 60), ($from % 60), [Math]::Floor($to / 60), ($to % 60)
+  return @{ On = $on; Text = $(if ($on) { "Usually active and replying right now: " } else { "Active and replying most: " }) + $clock }
+}
+function Update-CoffeeHours {   # at every mouse-over: it changes with the clock
+  $u = [datetime]::UtcNow
+  $a = Get-CoffeeActive $u ([int][TimeZoneInfo]::Local.GetUtcOffset($u).TotalMinutes)
+  $script:coffeeHours.Text = $a.Text
+  $script:coffeeHours.ForeColor = $(if ($a.On) { [Drawing.Color]::FromArgb(140, 230, 140) } else { [Drawing.Color]::White })
+}
 function New-CoffeePanel([int]$right, [int]$top) {
   $yellow = [Drawing.Color]::FromArgb(255, 222, 0); $lime = [Drawing.Color]::FromArgb(140, 230, 140)
   $p = New-Object Windows.Forms.Panel
-  $p.Size = New-Object Drawing.Size(500, 306)
-  $p.Location = New-Object Drawing.Point(($right - 500), $top)
+  $p.Size = New-Object Drawing.Size(600, 382)
+  $p.Location = New-Object Drawing.Point(($right - 600), $top)
   $p.BackColor = $panel; $p.BorderStyle = "FixedSingle"; $p.Visible = $false
   $pic = New-Object Windows.Forms.PictureBox
   $pic.Location = New-Object Drawing.Point(18, 18); $pic.Size = New-Object Drawing.Size(64, 64)
@@ -2651,10 +2672,13 @@ function New-CoffeePanel([int]$right, [int]$top) {
     [void](Label "Highly active!" 96 100 396 32 $lime $f3)
     [void](Label "Fast response to requests!" 96 132 396 32 $lime $f3)
     [void](Label "Even faster bug fixing!" 96 164 396 32 $lime $f3)
-    [void](Label "Look at our page for future projects!" 94 204 400 32 $yellow $f3)
+    [void](Label $COFFEEWORK 96 206 496 32 ([Drawing.Color]::White) $f3)
+    $script:coffeeHours = Label "" 96 238 496 32 ([Drawing.Color]::White) $f3
+    Update-CoffeeHours
+    [void](Label "Look at our page for future projects!" 96 280 496 32 $yellow $f3)
     $grey = [Drawing.Color]::FromArgb(200, 202, 210)
-    [void](Label "Octo Installer is free and stays free." 96 246 394 24 $grey $font)
-    [void](Label "Click if you would like to support it." 96 270 394 24 $grey $font)
+    [void](Label "Octo Installer is free and stays free." 96 322 494 24 $grey $font)
+    [void](Label "Click if you would like to support it." 96 346 494 24 $grey $font)
   } finally { $script:into = $was }
   $script:into.Controls.Add($p)
   return $p
@@ -2663,7 +2687,7 @@ function Show-Coffee {
   if ($script:coffeeWin -and -not $script:coffeeWin.IsDisposed) { $script:coffeeWin.Activate(); return }
   $c = New-Object Windows.Forms.Form
   $c.Text = "Buy me a coffee"
-  $c.ClientSize = New-Object Drawing.Size(460, 252)
+  $c.ClientSize = New-Object Drawing.Size(540, 318)
   $c.StartPosition = "Manual"
   $c.Location = New-Object Drawing.Point(($form.Left + [int](($form.Width - $c.Width) / 2)), ($form.Top + 120))
   $c.BackColor = $bg; $c.ForeColor = $fg; $c.Font = $font
@@ -2672,19 +2696,20 @@ function Show-Coffee {
   $was = $script:into; $script:into = $c
   try {
     $pic = New-Object Windows.Forms.PictureBox
-    $pic.Location = New-Object Drawing.Point(20, 18); $pic.Size = New-Object Drawing.Size(44, 44)
+    $pic.Location = New-Object Drawing.Point(20, 18); $pic.Size = New-Object Drawing.Size(52, 52)
     $pic.SizeMode = "Zoom"; $pic.Image = $script:coffeePic
     $c.Controls.Add($pic)
-    [void](Label "Enjoying Octo Installer?" 76 26 364 30 $gold $big)
-    [void](Label $COFFEETEXT 20 76 420 78 $fg)
+    [void](Label "Enjoying Octo Installer?" 84 24 436 40 $gold (New-Object Drawing.Font("Segoe UI Semibold", 17)))
+    [void](Label $COFFEETEXT 20 86 500 118 $fg (New-Object Drawing.Font("Segoe UI", 12)))
     $u = New-Object Windows.Forms.TextBox
     $u.Text = $COFFEEURL; $u.ReadOnly = $true; $u.BorderStyle = "FixedSingle"
     $u.BackColor = $panel; $u.ForeColor = $accent
-    $u.Location = New-Object Drawing.Point(20, 160); $u.Size = New-Object Drawing.Size(420, 26)
+    $u.Font = New-Object Drawing.Font("Segoe UI", 12)
+    $u.Location = New-Object Drawing.Point(20, 214); $u.Size = New-Object Drawing.Size(500, 30)
     $c.Controls.Add($u)
-    $open = Button "Open page" 20 202 110 $gold
-    $copy = Button "Copy link" 140 202 110 $accent
-    $script:coffeeNote = Label "" 260 202 180 38 $dim
+    $open = Button "Open page" 20 264 120 $gold
+    $copy = Button "Copy link" 150 264 120 $accent
+    $script:coffeeNote = Label "" 282 260 238 44 $fg
     $script:coffeeNote.TextAlign = "MiddleLeft"
   } finally { $script:into = $was }
   $open.Add_Click({ Open-CoffeePage })
@@ -2713,7 +2738,7 @@ if (Test-Path -LiteralPath $coffeeFile) {
     $coffee.BackgroundImageLayout = "Zoom"
     $coffee.AccessibleName = "Buy me a coffee"
     $script:coffeeBig = New-CoffeePanel (22 + $W) 52
-    $coffee.Add_MouseEnter({ $script:coffeeBig.BringToFront(); $script:coffeeBig.Visible = $true })
+    $coffee.Add_MouseEnter({ Update-CoffeeHours; $script:coffeeBig.BringToFront(); $script:coffeeBig.Visible = $true })
     $coffee.Add_MouseLeave({ $script:coffeeBig.Visible = $false })
     $coffee.Add_Click({ $script:coffeeBig.Visible = $false; Show-Coffee })
   } catch { }
