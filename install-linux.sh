@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.0.3"
+VERSION="2.1.0"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
