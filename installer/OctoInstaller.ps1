@@ -2646,7 +2646,7 @@ function Get-CoffeeActive([datetime]$utc, [int]$offset) {   # $offset = this PC'
   $mine = ($now + $offset + 2880) % 1440
   $on = (($mine - $from + 1440) % 1440) -lt (($to - $from + 1440) % 1440)
   $clock = "{0:00}:{1:00} - {2:00}:{3:00}" -f [Math]::Floor($from / 60), ($from % 60), [Math]::Floor($to / 60), ($to % 60)
-  return @{ On = $on; Text = $(if ($on) { "Usually active and replying right now: " } else { "Active and replying most: " }) + $clock }
+  return @{ On = $on; Text = "Active and replying all day, most of all " + $clock }
 }
 function Update-CoffeeHours {   # at every mouse-over: it changes with the clock
   $u = [datetime]::UtcNow
