@@ -2631,6 +2631,31 @@ function Copy-CoffeeLink {
   try { [Windows.Forms.Clipboard]::SetText($COFFEEURL); $script:coffeeNote.Text = "Link copied." }
   catch { $script:coffeeNote.Text = "Could not copy - select the link and press Ctrl+C." }
 }
+# (25 Dec 2026, user: "make sure the button on hover says Support our projects! ... Big!") the big panel under the cup
+# while the mouse is on it: part of this window, so it never takes the focus; a click or leaving hides it.
+function New-CoffeePanel([int]$right, [int]$top) {
+  $yellow = [Drawing.Color]::FromArgb(255, 222, 0); $lime = [Drawing.Color]::FromArgb(140, 230, 140)
+  $p = New-Object Windows.Forms.Panel
+  $p.Size = New-Object Drawing.Size(500, 252)
+  $p.Location = New-Object Drawing.Point(($right - 500), $top)
+  $p.BackColor = $panel; $p.BorderStyle = "FixedSingle"; $p.Visible = $false
+  $pic = New-Object Windows.Forms.PictureBox
+  $pic.Location = New-Object Drawing.Point(18, 18); $pic.Size = New-Object Drawing.Size(64, 64)
+  $pic.SizeMode = "Zoom"; $pic.Image = $script:coffeePic
+  $p.Controls.Add($pic)
+  $was = $script:into; $script:into = $p
+  try {
+    $f1 = New-Object Drawing.Font("Segoe UI Semibold", 22); $f2 = New-Object Drawing.Font("Segoe UI Semibold", 18); $f3 = New-Object Drawing.Font("Segoe UI Semibold", 14)
+    [void](Label "Support our projects!" 92 8 400 46 $yellow $f1)
+    [void](Label "Support your future!" 94 56 398 38 ([Drawing.Color]::White) $f2)
+    [void](Label "Highly active!" 96 100 396 32 $lime $f3)
+    [void](Label "Fast response to requests!" 96 132 396 32 $lime $f3)
+    [void](Label "Even faster bug fixing!" 96 164 396 32 $lime $f3)
+    [void](Label "Look at our page for future projects!" 94 204 400 32 $yellow $f3)
+  } finally { $script:into = $was }
+  $script:into.Controls.Add($p)
+  return $p
+}
 function Show-Coffee {
   if ($script:coffeeWin -and -not $script:coffeeWin.IsDisposed) { $script:coffeeWin.Activate(); return }
   $c = New-Object Windows.Forms.Form
@@ -2684,10 +2709,10 @@ if (Test-Path -LiteralPath $coffeeFile) {
     $coffee.BackgroundImage = $script:coffeePic
     $coffee.BackgroundImageLayout = "Zoom"
     $coffee.AccessibleName = "Buy me a coffee"
-    $coffeeTip = New-Object Windows.Forms.ToolTip
-    $coffeeTip.ToolTipTitle = "Buy me a coffee"
-    $coffeeTip.SetToolTip($coffee, "Octo Installer is free and stays free. Click if you would like to support it.")
-    $coffee.Add_Click({ Show-Coffee })
+    $script:coffeeBig = New-CoffeePanel (22 + $W) 52
+    $coffee.Add_MouseEnter({ $script:coffeeBig.BringToFront(); $script:coffeeBig.Visible = $true })
+    $coffee.Add_MouseLeave({ $script:coffeeBig.Visible = $false })
+    $coffee.Add_Click({ $script:coffeeBig.Visible = $false; Show-Coffee })
   } catch { }
 }
 
@@ -3704,6 +3729,13 @@ if ($Snapshot) {
   if ($SnapshotCheck) { Run $true }
   # (3.0.0) OCTO_DRAW=1: the window drawn into the picture (no copy of the screen)
   if ($env:OCTO_DRAW -eq "1") {
+    if ($env:OCTO_COFFEE_BIG) {   # with the coffee panel, by PrintWindow: DrawToBitmap paints overlapping controls in the wrong order
+      $script:coffeeBig.BringToFront(); $script:coffeeBig.Visible = $true; [System.Windows.Forms.Application]::DoEvents()
+      Add-Type -Namespace Octo -Name Prt -MemberDefinition '[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);'
+      $cb = New-Object Drawing.Bitmap($form.Width, $form.Height); $cg = [Drawing.Graphics]::FromImage($cb); $dc = $cg.GetHdc()
+      [void][Octo.Prt]::PrintWindow($form.Handle, $dc, 2); $cg.ReleaseHdc($dc); $cg.Dispose()
+      $cb.Save($Snapshot, [Drawing.Imaging.ImageFormat]::Png); $form.Close(); return
+    }
     $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
     $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
     $bmp.Save($Snapshot, [Drawing.Imaging.ImageFormat]::Png)
