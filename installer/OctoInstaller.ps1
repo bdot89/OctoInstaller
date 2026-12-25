@@ -2620,9 +2620,76 @@ function Button($text, $x, $y, $w, $color) {
   return $b
 }
 
+# ---- (24 Dec 2026, user: "i want our coffee link also putting onto all our addons ... same icon on the header in its
+# own spot that clicks and gives the link") the cup at the top right. Only ever opens on a click, and as a window beside
+# this one (Show, not ShowDialog: a ShowDialog from a click during an install would hold the install until it is closed).
+# installer\coffee.png: Buy Me a Coffee's own cup, made by tools\MakeCoffee.ps1 from OctoBG\tools\bmc-logo.svg.
+$COFFEEURL = "https://buymeacoffee.com/bdot89"
+$COFFEETEXT = "I make my add-ons in my free time, and they are free and will stay free. If they make your game better, a coffee helps me keep building and fixing them. Thank you for your support!"
+function Open-CoffeePage { try { Start-Process $COFFEEURL } catch { $script:coffeeNote.Text = "The browser did not open - copy the link instead." } }
+function Copy-CoffeeLink {
+  try { [Windows.Forms.Clipboard]::SetText($COFFEEURL); $script:coffeeNote.Text = "Link copied." }
+  catch { $script:coffeeNote.Text = "Could not copy - select the link and press Ctrl+C." }
+}
+function Show-Coffee {
+  if ($script:coffeeWin -and -not $script:coffeeWin.IsDisposed) { $script:coffeeWin.Activate(); return }
+  $c = New-Object Windows.Forms.Form
+  $c.Text = "Buy me a coffee"
+  $c.ClientSize = New-Object Drawing.Size(460, 252)
+  $c.StartPosition = "Manual"
+  $c.Location = New-Object Drawing.Point(($form.Left + [int](($form.Width - $c.Width) / 2)), ($form.Top + 120))
+  $c.BackColor = $bg; $c.ForeColor = $fg; $c.Font = $font
+  $c.FormBorderStyle = "FixedDialog"; $c.MaximizeBox = $false; $c.MinimizeBox = $false; $c.ShowInTaskbar = $false
+  if ($form.Icon) { $c.Icon = $form.Icon }
+  $was = $script:into; $script:into = $c
+  try {
+    $pic = New-Object Windows.Forms.PictureBox
+    $pic.Location = New-Object Drawing.Point(20, 18); $pic.Size = New-Object Drawing.Size(44, 44)
+    $pic.SizeMode = "Zoom"; $pic.Image = $script:coffeePic
+    $c.Controls.Add($pic)
+    [void](Label "Enjoying Octo Installer?" 76 26 364 30 $gold $big)
+    [void](Label $COFFEETEXT 20 76 420 78 $fg)
+    $u = New-Object Windows.Forms.TextBox
+    $u.Text = $COFFEEURL; $u.ReadOnly = $true; $u.BorderStyle = "FixedSingle"
+    $u.BackColor = $panel; $u.ForeColor = $accent
+    $u.Location = New-Object Drawing.Point(20, 160); $u.Size = New-Object Drawing.Size(420, 26)
+    $c.Controls.Add($u)
+    $open = Button "Open page" 20 202 110 $gold
+    $copy = Button "Copy link" 140 202 110 $accent
+    $script:coffeeNote = Label "" 260 202 180 38 $dim
+    $script:coffeeNote.TextAlign = "MiddleLeft"
+  } finally { $script:into = $was }
+  $open.Add_Click({ Open-CoffeePage })
+  $copy.Add_Click({ Copy-CoffeeLink })
+  $c.KeyPreview = $true
+  $c.Add_KeyDown({ if ($_.KeyCode -eq "Escape") { $this.Close() } })
+  $c.ActiveControl = $open
+  $script:coffeeWin = $c
+  $c.Show($form)
+}
+
 Label "Octo Installer" 20 12 190 34 $accent (New-Object Drawing.Font("Segoe UI Semibold", 18)) | Out-Null
 Label ("v" + $VERSION) 212 24 80 20 $dim | Out-Null
 Label "Addons and client DLLs for OctoWoW: install from a link, kept up to date, and the old copy always kept." 22 48 $W 22 $dim | Out-Null
+$coffeeFile = Join-Path $PSScriptRoot "coffee.png"
+if (Test-Path -LiteralPath $coffeeFile) {
+  try {
+    $script:coffeePic = New-Object Drawing.Bitmap((New-Object IO.MemoryStream(, [IO.File]::ReadAllBytes($coffeeFile))))
+    $coffee = Button "" (22 + $W - 36) 10 36 $bg
+    $coffee.Height = 36
+    $coffee.BackColor = $bg
+    $coffee.FlatAppearance.BorderSize = 0
+    $coffee.FlatAppearance.MouseOverBackColor = $line
+    $coffee.FlatAppearance.MouseDownBackColor = $panel
+    $coffee.BackgroundImage = $script:coffeePic
+    $coffee.BackgroundImageLayout = "Zoom"
+    $coffee.AccessibleName = "Buy me a coffee"
+    $coffeeTip = New-Object Windows.Forms.ToolTip
+    $coffeeTip.ToolTipTitle = "Buy me a coffee"
+    $coffeeTip.SetToolTip($coffee, "Octo Installer is free and stays free. Click if you would like to support it.")
+    $coffee.Add_Click({ Show-Coffee })
+  } catch { }
+}
 
 Label "Game folder" 22 78 120 22 $dim $bold | Out-Null
 $dirBox = New-Object Windows.Forms.TextBox
@@ -3640,6 +3707,12 @@ if ($Snapshot) {
     $bmp = New-Object Drawing.Bitmap($form.Width, $form.Height)
     $form.DrawToBitmap($bmp, (New-Object Drawing.Rectangle(0, 0, $form.Width, $form.Height)))
     $bmp.Save($Snapshot, [Drawing.Imaging.ImageFormat]::Png)
+    if ($env:OCTO_COFFEE) {   # a picture of the coffee window too (tests)
+      Show-Coffee; [System.Windows.Forms.Application]::DoEvents()
+      $cb = New-Object Drawing.Bitmap($script:coffeeWin.Width, $script:coffeeWin.Height)
+      $script:coffeeWin.DrawToBitmap($cb, (New-Object Drawing.Rectangle(0, 0, $cb.Width, $cb.Height)))
+      $cb.Save($env:OCTO_COFFEE, [Drawing.Imaging.ImageFormat]::Png)
+    }
     $form.Close()
     return
   }
