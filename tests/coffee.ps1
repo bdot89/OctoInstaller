@@ -30,7 +30,7 @@ try {
   Ok (($script:did -join ",") -eq "open,copy") "each button does its own thing"
   $w.Close(); Show-Coffee; Ok ($script:coffeeWin -ne $w) "opens again after closing"
   $p = New-CoffeePanel 520 50; $t = ($p.Controls | Where-Object { $_ -is [Windows.Forms.Label] } | ForEach-Object { $_.Text }) -join "|"
-  Ok ($t -ceq "Support our projects!|Support your future!|Highly active!|Fast response to requests!|Even faster bug fixing!|Look at our page for future projects!") "the hover panel says the six lines, in order"
+  Ok ($t -ceq "Support our projects!|Support your future!|Highly active!|Fast response to requests!|Even faster bug fixing!|Look at our page for future projects!|Octo Installer is free and stays free.|Click if you would like to support it.") "the hover panel says its eight lines, in order"
   Ok (-not $p.Visible -and $p.Parent -eq $form) "it starts hidden, inside the window"
   $cut = @($p.Controls | Where-Object { $_ -is [Windows.Forms.Label] -and ($_.PreferredWidth -gt $_.Width -or $_.PreferredHeight -gt $_.Height) } | ForEach-Object { "{0}: {1}x{2} in {3}x{4}" -f $_.Text, $_.PreferredWidth, $_.PreferredHeight, $_.Width, $_.Height })
   Ok (-not $cut.Count) ("no line is cut off " + ($cut -join "; "))

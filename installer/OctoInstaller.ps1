@@ -2636,7 +2636,7 @@ function Copy-CoffeeLink {
 function New-CoffeePanel([int]$right, [int]$top) {
   $yellow = [Drawing.Color]::FromArgb(255, 222, 0); $lime = [Drawing.Color]::FromArgb(140, 230, 140)
   $p = New-Object Windows.Forms.Panel
-  $p.Size = New-Object Drawing.Size(500, 252)
+  $p.Size = New-Object Drawing.Size(500, 306)
   $p.Location = New-Object Drawing.Point(($right - 500), $top)
   $p.BackColor = $panel; $p.BorderStyle = "FixedSingle"; $p.Visible = $false
   $pic = New-Object Windows.Forms.PictureBox
@@ -2652,6 +2652,9 @@ function New-CoffeePanel([int]$right, [int]$top) {
     [void](Label "Fast response to requests!" 96 132 396 32 $lime $f3)
     [void](Label "Even faster bug fixing!" 96 164 396 32 $lime $f3)
     [void](Label "Look at our page for future projects!" 94 204 400 32 $yellow $f3)
+    $grey = [Drawing.Color]::FromArgb(200, 202, 210)
+    [void](Label "Octo Installer is free and stays free." 96 246 394 24 $grey $font)
+    [void](Label "Click if you would like to support it." 96 270 394 24 $grey $font)
   } finally { $script:into = $was }
   $script:into.Controls.Add($p)
   return $p
