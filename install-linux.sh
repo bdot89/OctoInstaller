@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.1.0"
+VERSION="2.2.0"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -1552,6 +1552,30 @@ upsi_folder() {
   say good "UpsiUI: its folder is called UpsiUI now (it was pfUI). Your settings came along ($n files)."
 }
 [ $CHECK = 0 ] && { upsi_folder || say warn "UpsiUI: its folder keeps the old name for now."; }
+# (25 Dec 2026) UpsiUI's languages and chat translator are small add-ons inside its folder, which the game does not see there:
+# its own script links them into Interface/AddOns (Windows: Link-OnDemand.ps1, run by Sync-RaidMarks.ps1). They are read only
+# by who uses them. An UpsiUI without that script has none.
+upsi_languages() {
+  local up s out r n=0 line
+  for up in UpsiUI pfUI; do
+    s="$(ci_path "$ADDONS" "$up")/tools/link-ondemand.sh"
+    [ -f "$s" ] && break
+  done
+  [ -f "$s" ] || return 0
+  if [ $CHECK = 1 ]; then out=$(sh "$s" --changes --check 2>&1); r=$?; else out=$(sh "$s" --changes 2>&1); r=$?; fi
+  while IFS= read -r line; do
+    case "$line" in
+      "") ;;
+      *": added."|*" brought up to date."|*" would be "*) n=$((n + 1)) ;;
+      *) say warn "UpsiUI: $line" ;;
+    esac
+  done <<<"$out"
+  if [ $n -gt 0 ] && [ $CHECK = 1 ]; then say info "UpsiUI: its languages and chat translator would be added to the game ($n)."
+  elif [ $n -gt 0 ]; then MADE=1; say good "UpsiUI: its languages and chat translator are in ($n). They cost nothing until you pick one in UpsiUI's settings."
+  elif [ $r = 0 ]; then say ok "UpsiUI: its languages and chat translator are in place."; fi
+}
+MADE=0
+upsi_languages
 if [ $WANT_DLLS = 1 ] && [ ! -f "$(ci_path "$ADDONS" pfUI/pfUI.toc)" ] && [ ! -f "$(ci_path "$ADDONS" UpsiUI/UpsiUI.toc)" ]; then
   say info "UpsiUI is not installed yet: in OctoLauncher open Addons > Add custom git addon and paste https://github.com/bdot89/UpsiUI"
   say info "  (no launcher? unzip UpsiUI.zip from https://github.com/bdot89/UpsiUI/releases/latest into Interface/AddOns)"
@@ -1571,6 +1595,8 @@ find_prefix() { # the Wine prefix the game folder is in, else $WINEPREFIX, else 
 }
 how_lutris="Lutris: right-click the game > Configure > Game options > Executable: pick VanillaFixes.exe in the game folder (not WoW.exe)."
 how_steam="Steam / Proton: the non-Steam game's Properties > Target: \"$GAME/VanillaFixes.exe\", Start in: \"$GAME\"."
+# (25 Dec 2026) before the game starts: a language that came with a newer UpsiUI gets its link too
+PLAYLINKS='for s in Interface/AddOns/UpsiUI/tools/link-ondemand.sh; do [ -f "$s" ] && sh "$s" --changes >/dev/null 2>&1; done'
 play_shortcut() {
   [ -f "$(ci_child "$GAME" VanillaFixes.exe)" ] || return
   if [ $MAC = 1 ]; then
@@ -1592,13 +1618,20 @@ play_shortcut() {
   fi
   local play="$GAME/Play OctoWoW.sh" prefix apps desk dfile e
   prefix=$(find_prefix)
-  if [ -f "$play" ] && grep -q "VanillaFixes.exe" "$play"; then :; else
+  if [ -f "$play" ] && grep -q "VanillaFixes.exe" "$play"; then
+    # (one we made earlier: the new line goes in before the start, everything else stays)
+    if [ $CHECK = 0 ] && grep -q "made by the Octo Installer" "$play" && ! grep -q "link-ondemand" "$play"; then
+      awk -v l="$PLAYLINKS" '/^exec wine VanillaFixes/ && !d { print l; d = 1 } { print }' "$play" >"$play.new" && cat "$play.new" >"$play"
+      rm -f "$play.new"
+    fi
+  else
     if [ $CHECK = 1 ]; then say info "\"Play OctoWoW\" launcher (starts the game through VanillaFixes): would be made."; return; fi
     {
       echo '#!/usr/bin/env bash'
       echo '# Starts OctoWoW through VanillaFixes, so the DLLs in dlls.txt load (made by the Octo Installer).'
       echo 'cd "$(dirname "$0")" || exit 1'
       [ -n "$prefix" ] && printf 'export WINEPREFIX=%q\n' "$prefix"
+      printf '%s\n' "$PLAYLINKS"
       echo 'exec wine VanillaFixes.exe "$@"'
     } >"$play"
     chmod +x "$play"
@@ -1628,7 +1661,6 @@ Categories=Game;"
     say good "\"Play OctoWoW\" is in your app menu."
   fi
 }
-MADE=0
 [ $PACKPURGE = 1 ] || play_shortcut
 
 # (1.5.0) a refused download: say what it is
