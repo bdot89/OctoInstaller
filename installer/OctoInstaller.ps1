@@ -2211,6 +2211,15 @@ function Install-DmorphAddon([string]$game, $say) {
     return "no"
   }
 }
+# (29 Dec 2026, Latebat: "another 30gb download?") The files of these packs that still have to download: not in, or not
+# the version packs.json names. Install and the line under the list both count with this.
+function Get-PackMissing([string]$game, $packs, $state) {
+  $data = Join-Path $game "Data"
+  foreach ($p in $packs) { foreach ($f in $p.files) {
+    $st = $state[$f.name]; $at = Join-Path $data $f.name
+    if (-not ($st -and $st.sha256 -eq $f.sha256 -and (Test-Path -LiteralPath $at) -and (Get-Item -LiteralPath $at).Length -eq $f.size)) { $f }
+  } }
+}
 # Puts the ticked packs (and what they need) in; $removeOld also deletes the old DMorph patches; $addon = the newest
 # DmorphOcto too (the Install button; the start-up check only updates the addons you follow).
 function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $say, [bool]$addon = $false) {
@@ -2219,8 +2228,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
   $data = Join-Path $game "Data"
   $packs = Resolve-Packs $man $ids
   $state = Read-PackState $game
-  $need = 0
-  foreach ($p in $packs) { foreach ($f in $p.files) { $st = $state[$f.name]; if (-not ($st -and $st.sha256 -eq $f.sha256 -and (Test-Path -LiteralPath (Join-Path $data $f.name)))) { $need += $f.size } } }
+  $need = [long](Get-PackMissing $game $packs $state | Measure-Object -Property size -Sum).Sum
   $free = (New-Object IO.DriveInfo((Get-Item -LiteralPath $game).PSDrive.Name)).AvailableFreeSpace
   if ($need -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB to download, {1:0.0} GB free on that drive." -f ($need / 1GB), ($free / 1GB)) }
   & $say ("{0} pack(s), {1:0.00} GB to download." -f $packs.Count, ($need / 1GB)) "info"
@@ -3013,7 +3021,13 @@ function Show-PackSum {
   if (-not $script:packMan) { $pkSum.Text = ""; return }
   $ids = @(Get-PackItems | Where-Object { $_.Checked } | ForEach-Object { $_.Tag.id })
   $all = Resolve-Packs $script:packMan $ids
-  $pkSum.Text = "You picked {0} - {1} pack(s) with what they need." -f (Format-Size (($all | Measure-Object -Property size -Sum).Sum)), @($all).Count
+  $g = $dirBox.Text.Trim()
+  $picked = Format-Size (($all | Measure-Object -Property size -Sum).Sum)
+  if (-not (Test-GameDir $g)) { $pkSum.Text = "You picked {0} - {1} pack(s) with what they need." -f $picked, @($all).Count; return }
+  $need = [long](Get-PackMissing $g $all (Read-PackState $g) | Measure-Object -Property size -Sum).Sum
+  $pkSum.Text = $(if ($need) { "To download: {0}. ({1} picked in {2} packs, the rest is already in.)" -f (Format-Size $need), $picked, @($all).Count }
+    else { "Nothing to download: all {0} picked packs are in ({1})." -f @($all).Count, $picked })
+  if ($need -and $need -eq [long]($all | Measure-Object -Property size -Sum).Sum) { $pkSum.Text = "To download: {0} - {1} pack(s) with what they need." -f (Format-Size $need), @($all).Count }
 }
 # a group's bold row: ticked when every pack in it is
 function Sync-PackHeaders {

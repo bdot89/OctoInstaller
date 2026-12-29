@@ -45,6 +45,15 @@ try {
   Remove-Packs $game $man @("race-orc", "items") $say
   Ok (-not (In "race-orc") -and (In "items-1") -and (In "items-2") -and (On)) "taking packs out leaves items in"
   Ok ((Get-PackDue $game $man).Count -eq 0) "nothing due"
+  # the line under the list and Install count only what is missing (29 Dec 2026)
+  $need = { @(Get-PackMissing $game (Resolve-Packs $man @()) (Read-PackState $game) | ForEach-Object { $_.name }) -join "," }
+  Ok ((& $need) -eq "") "all in: nothing to download"
+  $one = Join-Path $data "patch-Z-octo-items-2.mpq"; $was = [IO.File]::ReadAllBytes($one)
+  Set-Content $one "cut off"
+  Ok ((& $need) -eq "patch-Z-octo-items-2.mpq") "a cut-off file: only that one to download"
+  Remove-Item $one
+  Ok ((& $need) -eq "patch-Z-octo-items-2.mpq") "a missing file: only that one to download"
+  [IO.File]::WriteAllBytes($one, $was)
   Remove-Item (Join-Path $data "patch-Z-octo-zskin.mpq")
   Sync-PackSwitches $game $man $null
   Ok ((On) -and ((Get-PackDue $game $man) | ForEach-Object { $_.id }) -eq "core") "a new file in core is an update, HD stays on meanwhile"
