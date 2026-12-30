@@ -149,7 +149,7 @@ From the [Vanilla Addon Index](https://vanilla-addon-index.github.io/?type=dll)'
 | [LockPort](https://octowow.st/git/OEVG/LockPort) | Warlock summoning with Auto Summon, with the LockPort addon |
 | [OctoBus](https://octowow.st/git/OEVG/Octobus) | Zeppelin and boat timers: [ZepSense.dll](https://github.com/Phridgey/OctoBus) and the OctoBus addon |
 | [TotemCircles](https://octowow.st/git/veber01/Octo-TotemCircles) | Totem ranges as circles on the ground, with its addon |
-| Chat translator ([WoWTranslate](https://github.com/jhinzuo2/wow-translate)) | Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: turn it on in the game, Chat > Translator. The DLL and `cacert.pem`; without UpsiUI also its own addon |
+| Chat translator | For UpsiUI: Russian, Chinese and Hungarian chat in your language, and yours in theirs. Turn it on in the game: Chat > Translator. Our own small DLL (`WoWTranslate.dll`, in `installer/`); it sends the lines you tick to our own translation server, nothing to Google. Does nothing without UpsiUI |
 | [WowPresence](https://octowow.st/git/Dusk/WowPresence) | Your character and zone in Discord, with `WowPresence.exe`. Needs your own Discord Application ID in `WowPresence\discord_application_id` |
 
 **Left out of the index's list, and why**
@@ -194,7 +194,7 @@ Each DLL comes from its author's **newest release** (2.9.0, 13 Dec 2026). On Git
 | LockPort | commit `9227c16` (no releases) |
 | OctoBus | ZepSense 1.3.1; the addon at commit `c3455b3` |
 | TotemCircles | v0.5 |
-| WoWTranslate | v1.5; `cacert.pem` = curl's dated copy of 5 Nov 2026 |
+| Chat translator (`WoWTranslate.dll`) | ours, version 1, checked by its SHA-256 |
 | WowPresence | v1.3 (also `WowPresence.exe`) |
 | VanillaFixes | v1.5.3 (`VanillaFixes.exe`, `VfPatcher.dll`) |
 

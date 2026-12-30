@@ -33,7 +33,7 @@
 # mapfile here. tests/mac.sh checks that.
 
 set -u
-VERSION="2.2.1"
+VERSION="2.3.0"
 # a Mac: plain bytes for sed and tr (theirs stop at letters that are not UTF-8)
 MAC=0; OSNAME=Linux
 if [ "$(uname -s 2>/dev/null)" = Darwin ]; then MAC=1; OSNAME=Mac; export LC_ALL=C; fi
@@ -167,16 +167,16 @@ pin 8e68dfbb64cf95fabf255b7c36679e4487db5336461fb9a1b966014df918d932
 add TotemCircles TotemCircles.dll release veber01/Octo-TotemCircles "$OCTOGIT" TotemCircles "" 0 "" \
   "For shamans: your totems' ranges as circles on the ground (+ its addon)." "" "https://octowow.st/git/veber01/Octo-TotemCircles" v0.5
 pin 5f8e9965d1b0e0847b7d2f31c1f08b22bf1e891df000b86aac818b74b8a0e42d
-add "Chat translator" WoWTranslate.dll release jhinzuo2/wow-translate "" WoWTranslate "" 0 "" \
-  "Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: tick this, then turn it on in the game (Chat > Translator). Without UpsiUI it brings the WoWTranslate addon." "" "https://github.com/jhinzuo2/wow-translate" v1.5
-pin 81449935b0532a8aac9fd642e4e4b1dc499732ed042d34545383044e7c0d17ea
+# (30 Dec 2026) our own small DLL (source ~/tools/UpsiTranslate): the released WoWTranslate v1.5 knows Google only and cannot use
+# our server. Kind "ours" = next to this script (installer/), else from the repository, always checked by its hash
+add "Chat translator" WoWTranslate.dll ours "https://raw.githubusercontent.com/bdot89/OctoInstaller/main/installer/WoWTranslate.dll" "" "" "" 0 "" \
+  "For UpsiUI: Russian, Chinese and Hungarian chat in your language, and yours in theirs. Tick this, then turn it on in the game (UpsiUI: Chat > Translator). Does nothing without UpsiUI." "" "https://github.com/bdot89/OctoInstaller" 1
+pin 4e874579545b2a20071a4d5b23715980541088c7c1808146f66b9d3b92bebe15
 add WowPresence WowPresence.dll release Dusk/WowPresence "$OCTOGIT" "" "" 0 "" \
   "Your character and zone in Discord. Needs your own Discord Application ID." \
   "On Linux Discord only sees it through a Wine-Discord bridge (rpc-bridge / wine-discord-ipc-bridge)." "https://octowow.st/git/Dusk/WowPresence" v1.3
 pin 8114de12c2a497fd0e185e94367f583f576eb650de4a1fc7011a68b88b5d51d2
-# files that come beside a DLL (curl's dated certificate list for WoWTranslate, WowPresence's helper program)
-CACERT_URL="https://curl.se/ca/cacert-2026-11-05.pem"
-CACERT_SHA=427c064216761a1e72a8b30f0d954d08cb6e4435a82091fb865afd20c8497285
+# files that come beside a DLL (WowPresence's helper program)
 WPEXE_SHA=bbe039d4d9bf14f7ecce680556e02705cd56f3ce4c3bdf3b47c2fc397a680910
 # VanillaFixes (always v1.5.3, also OctoLauncher's): only these two files are taken from its zip
 VF_EXE_SHA=228d7bb5e3b5b0c2062d6c5f40c38c2a173e4c80d8a5d9e4077be800431b48a3
@@ -663,14 +663,6 @@ GAME=$(cd "$GAME" && pwd)
 say dim "Game folder: $GAME"
 LIST=$(ci_child "$GAME" dlls.txt)
 ADDONS=$(ci_path "$GAME" Interface/AddOns)
-# (2.2.1, 25 Dec 2026) UpsiUI has the chat translator's game side built in: the DLL goes in alone, a WoWTranslate addon that is
-# there is left as it is
-for ((i = 0; i < N; i++)); do
-  [ "${D_FILE[i]}" = WoWTranslate.dll ] || continue
-  for u in UpsiUI pfUI; do
-    if [ -f "$(ci_path "$ADDONS" "$u/ondemand/UpsiUI_Translate/UpsiUI_Translate.toc")" ]; then D_ADDON[i]=""; fi
-  done
-done
 
 # what the game folder holds for one DLL, as a short line
 have() { # index
@@ -939,7 +931,7 @@ install_addon() { # index from-dir
   return 0
 }
 
-# ---- files a DLL needs beside it (WoWTranslate's certificates, WowPresence's program and settings)
+# ---- files a DLL needs beside it (WowPresence's program and settings)
 put_extra() { # name src path-in-game keep
   local dst was=0; dst=$(ci_path "$GAME" "$3")
   [ "$4" = 1 ] && [ -f "$dst" ] && return 1
@@ -954,13 +946,6 @@ put_extra() { # name src path-in-game keep
 install_extras() { # index pkg -> 0 when something was (or would be) put in
   local i=$1 pkg=$2 did=1 f p
   case "${D_NAME[i]}" in
-    "Chat translator")
-      if [ ! -f "$(ci_child "$GAME" cacert.pem)" ]; then
-        if fetch "$CACERT_URL" "$TMP/cacert.pem" && grep -q "BEGIN CERTIFICATE" "$TMP/cacert.pem"; then
-          if pinned "$TMP/cacert.pem" "$CACERT_SHA"; then put_extra "Chat translator" "$TMP/cacert.pem" cacert.pem 1 && did=0
-          else refused "Chat translator" "$TMP/cacert.pem" "$CACERT_SHA"; fi
-        else say warn "Chat translator: couldn't get cacert.pem - $(why)"; fi
-      fi ;;
     WowPresence)
       for p in WowPresence.exe:0 WowPresence/discord_application_id:1 WowPresence/discord_broadcast_flags:1; do
         f=""; [ -n "$pkg" ] && f=$(find "$pkg" -type f -ipath "*/${p%:*}" -print 2>/dev/null | head -n 1)
@@ -1014,6 +999,11 @@ install_one() { # index
   local line i=$1 name=${D_NAME[i]} file=${D_FILE[i]} got pkg="" tag="" bydate=1 inside url zip u b t same label result=same hsha="" zr
   got="$TMP/$file"
   case "${D_KIND[i]}" in
+    ours)
+      tag=${D_TAG[i]}
+      b="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/installer/$file"
+      if [ -f "$b" ]; then cp "$b" "$got"
+      else fetch "${D_SRC[i]}" "$got" || { say warn "$name: skipped - $(why)"; return 3; }; fi ;;
     url)
       tag=${D_TAG[i]}
       fetch "${D_SRC[i]}" "$got" || { say warn "$name: skipped - $(why)"; return 3; } ;;
@@ -1098,6 +1088,7 @@ install_one() { # index
     [ -n "$from" ] && install_addon "$i" "$from" && result=changed
   fi
   install_extras "$i" "$pkg" && result=changed
+  [ "${D_FILE[i]}" = WoWTranslate.dll ] && [ $CHECK = 0 ] && say dim "$name: works inside UpsiUI - start the game and turn it on in Chat > Translator."
   [ $result = changed ] && CHANGED=$((CHANGED + 1))
 }
 

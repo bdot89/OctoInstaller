@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.7.1"
+$VERSION = "3.8.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -131,12 +131,13 @@ $DLLS = @(
   @{ Name = "TotemCircles"; Repo = "veber01/Octo-TotemCircles"; Api = $OCTOGIT; Site = "octowow.st/git/"; File = "TotemCircles.dll"; Addon = "TotemCircles"; From = "veber01, octowow.st"; Tag = "v0.5"
      Sha256 = "5F8E9965D1B0E0847B7D2F31C1F08B22BF1E891DF000B86AAC818B74B8A0E42D"
      About = "For shamans: shows your totems' ranges as circles on the ground. Comes with the TotemCircles addon." },
-  @{ Name = "Chat translator"; Repo = "jhinzuo2/wow-translate"; File = "WoWTranslate.dll"; Addon = "WoWTranslate"; BuiltIn = "UpsiUI_Translate"; From = "jhinzuo2, GitHub"; Tag = "v1.5"
-     Sha256 = "81449935B0532A8AAC9FD642E4E4B1DC499732ED042D34545383044E7C0D17EA"
-     # (curl's dated copy of the certificate list, not the one that changes)
-     Extras = @(@{ Path = "cacert.pem"; Url = "https://curl.se/ca/cacert-2026-11-05.pem"; Keep = $true; Text = "BEGIN CERTIFICATE"
-                   Sha256 = "427C064216761A1E72A8B30F0D954D08CB6E4435A82091FB865AFD20C8497285" })
-     About = "Russian and Chinese chat in your language, and yours in theirs. Built into UpsiUI: tick this, then turn it on in the game (Chat > Translator). Only for people who want it. Without UpsiUI it brings the WoWTranslate addon." },
+  # (30 Dec 2026) our own small DLL (source ~/tools/UpsiTranslate): the released WoWTranslate v1.5 knows Google only and has no
+  # command for another server, so UpsiUI could not use it. Same file name: it replaces that one. No cacert.pem (Windows checks)
+  @{ Name = "Chat translator"; Local = "WoWTranslate.dll"; File = "WoWTranslate.dll"; From = "bdot89, for UpsiUI"; Tag = "1"
+     Sha256 = "4E874579545B2A20071A4D5B23715980541088C7C1808146F66B9D3B92BEBE15"
+     Page = "https://github.com/bdot89/OctoInstaller"
+     Hint = "works inside UpsiUI - start the game and turn it on in Chat > Translator."
+     About = "For UpsiUI: Russian, Chinese and Hungarian chat in your language, and yours in theirs. Tick this, then turn it on in the game (UpsiUI: Chat > Translator). The lines you tick there go to our own translation server; nothing goes to Google. Only for people who want it, and it does nothing without UpsiUI." },
   @{ Name = "WowPresence"; Repo = "Dusk/WowPresence"; Api = $OCTOGIT; Site = "octowow.st/git/"; File = "WowPresence.dll"; From = "Dusk, octowow.st"; Tag = "v1.3"
      Sha256 = "8114DE12C2A497FD0E185E94367F583F576EB650DE4A1FC7011A68B88B5D51D2"
      Extras = @(@{ Path = "WowPresence.exe"; Sha256 = "BBE039D4D9BF14F7ECCE680556E02705CD56F3CE4C3BDF3B47C2FC397A680910" },
@@ -337,16 +338,8 @@ function Find-GameDir {
   return ""
 }
 
-# the addon that goes with a DLL. (3.6.2, 25 Dec 2026, user: "easy and bullet proof, the dll only goes to people who select it")
-# UpsiUI has the chat translator's game side built in: then the DLL goes in alone, and a WoWTranslate addon that is there is left as it is
-function Get-DllAddon($d, [string]$game) {
-  if ($d.BuiltIn) {
-    foreach ($u in "UpsiUI", "pfUI") {
-      if (Test-Path -LiteralPath (Join-Path $game ("Interface\AddOns\{0}\ondemand\{1}\{1}.toc" -f $u, $d.BuiltIn))) { return "" }
-    }
-  }
-  return $d.Addon
-}
+# the addon that goes with a DLL
+function Get-DllAddon($d, [string]$game) { return $d.Addon }
 
 # what the game folder holds for one DLL, as a short line
 function Get-Have($d, [string]$game) {
@@ -629,6 +622,7 @@ function Install-One($d, [string]$game, [System.Collections.ArrayList]$lines, [s
     if ($r.Count -gt 0 -and $r[$r.Count - 1] -eq $true) { $result = "changed" }
     if ($script:mustMissing) { return "skipped" }
   }
+  if ($d.Hint -and -not $check) { & $say ("{0}: {1}" -f $name, $d.Hint) "dim" }
   if ($d.Remind -and -not $check) {
     $rf = Join-Path $game $d.Remind.File
     $txt = if (Test-Path $rf) { ([IO.File]::ReadAllText($rf)).Trim() } else { "" }

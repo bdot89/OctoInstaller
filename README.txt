@@ -91,9 +91,10 @@ OPTIONAL EXTRAS (from the Vanilla Addon Index's DLL list, unticked)
   LockPort      warlock summoning with Auto Summon (+ the LockPort addon)
   OctoBus       zeppelin and boat timers: ZepSense.dll + the OctoBus addon
   TotemCircles  totem ranges as circles on the ground (+ its addon)
-  Chat translator  Russian and Chinese chat in your language, and yours in theirs.
-                Built into UpsiUI: turn it on in the game, Chat > Translator. It is
-                WoWTranslate.dll + cacert.pem (without UpsiUI also its own addon)
+  Chat translator  Russian, Chinese and Hungarian chat in your language, and yours
+                in theirs. For UpsiUI: turn it on in the game, Chat > Translator.
+                Our own small DLL (WoWTranslate.dll) and our own translation
+                server; nothing goes to Google. Does nothing without UpsiUI
   WowPresence   your character and zone in Discord (+ WowPresence.exe). Needs your
                 own Discord Application ID in WowPresence\discord_application_id.
   An addon that comes with a DLL goes into Interface\AddOns; the old one is kept
@@ -136,7 +137,7 @@ NEWEST RELEASES (2.9.0, 13 Dec 2026)
     ClassicAPI v1.25.2          SuperWoW tag "Release" (2.2)   nampower v5.0.1
     UnitXP_SP3 v94              WeirdUtils v0.7.1 (noperf)     AuctionQueryThrottle v1.2.0
     Interact v1.0.4             LockPort commit 9227c16        OctoBus (ZepSense) 1.3.1
-    TotemCircles v0.5           WoWTranslate v1.5
+    TotemCircles v0.5           WoWTranslate: ours, version 1
     WowPresence v1.3            VanillaFixes v1.5.3
     DmorphHelper: the copy inside your DmorphOcto (nothing downloaded).
   Moving a tested release (for whoever looks after this tool): test the new release in
