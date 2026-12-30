@@ -1,5 +1,6 @@
 OCTO INSTALLER 2.0.0 - two tabs:
-  Addons: our addons (UpsiUI, WhoDidIt, OctoBG, DmorphOcto, BigWigs) are listed - tick and press
+  Addons: our addons (UpsiUI, WhoDidIt, OctoBG, DmorphOcto, BigWigs)
+          and Postie (optional mailbox by Apollyx) are listed - tick and press
           Install / update ticked. Any other addon: paste its GitHub link, press Install addon.
           Checked for updates each time you open it; old copies go to DLL-backups\AddOns.
   DLLs:   as below. WeirdUtils is now optional (unticked); DmorphHelper is in the extras.

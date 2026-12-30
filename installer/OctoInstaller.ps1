@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.6.3"
+$VERSION = "3.7.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1363,7 +1363,13 @@ $OURADDONS = @(
   @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/OctoBG"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
   # (2.2.0, user: "make this a standard addon in the list") Hapto's BigWigs for OctoWoW, not one of ours
-  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" }
+  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" },
+  # (3.7.0, 30 Dec 2026) Postie by Apollyx: its official release zip, unmodified (their permission: UPSIUI-PERMISSION.txt in it).
+  # Pin = the one release we tested, by its SHA-256. A new one: test it, then change Version, Date, Zip and Sha256 here.
+  @{ Name = "Postie"; Folder = "Postie"; Folders = @("Postie", "Postie_Mailbox", "Postie_Diagnostics"); Url = "https://gitlab.com/apollyx/postie-releases"; Tag = "optional"
+     About = "Apollyx's mailbox: drafts, history, C.O.D. rules (UpsiUI's own steps aside)"
+     Pin = @{ Version = "0.6.2"; Date = "2026-12-30T01:39:35Z"; Zip = "https://gitlab.com/apollyx/postie-releases/-/raw/v0.6.2-1.12/Postie-0.6.2-1.12.zip"
+              Sha256 = "A59952D160FE24150B3452C83EA0CC945A15B0E00D81978A2490B2C374A004F1" } }
 )
 
 # a pasted link (or owner/repo) -> where it lives
@@ -1404,8 +1410,14 @@ function Get-WebWhy($err, $a) {
   if ($code -eq 403 -or $code -eq 429) { return "GitHub's limit for checks this hour is used up (60 an hour without an account) - try again later" }
   return (Get-Why $err)
 }
+# (3.7.0) an addon in $OURADDONS that comes as one tested release zip -> its Pin, else nothing
+function Get-AddonPin($a) {
+  foreach ($o in $OURADDONS) { if ($o.Pin -and (Get-AddonKey (ConvertTo-Source $o.Url)) -eq (Get-AddonKey $a)) { return $o.Pin } }
+}
 # the newest commit on the addon's branch -> @{ Sha; Date; Message; Branch }
 function Get-Latest($a) {
+  $pin = Get-AddonPin $a
+  if ($pin) { return @{ Sha = "release " + $pin.Version; Date = $pin.Date; Message = "version " + $pin.Version; Branch = "main" } }
   $api = Get-RepoApi $a
   $br = $a.Branch
   if (-not $br) {
@@ -1582,20 +1594,24 @@ function Install-GitAddon([string]$game, $rec, $latest, $all, $say) {
   if (-not $latest) {
     try { $latest = Get-Latest $rec } catch { throw ("{0}: {1}" -f $label, (Get-WebWhy $_ $rec)) }
   }
+  $pin = Get-AddonPin $rec
+  if ($pin) { $label = $rec.Name }
   $addons = Join-Path $game "Interface\AddOns"
   if (-not (Test-Path $addons)) { New-Item -ItemType Directory -Path $addons -Force | Out-Null }
   $temp = Join-Path $game ("Addon-download-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Path $temp | Out-Null
   try {
-    & $say ("{0}: downloading ({1}, {2})..." -f $label, $latest.Branch, $(if ($latest.Sha -like "refs/*") { "newest" } else { $latest.Sha.Substring(0, 7) })) "dim"
+    if ($pin) { & $say ("{0}: downloading the official release {1}..." -f $label, $pin.Version) "dim" }
+    else { & $say ("{0}: downloading ({1}, {2})..." -f $label, $latest.Branch, $(if ($latest.Sha -like "refs/*") { "newest" } else { $latest.Sha.Substring(0, 7) })) "dim" }
     $zpath = Join-Path $temp "addon.zip"
-    try { Save-Url (Get-ZipUrl $rec $latest.Sha) $zpath 300 $say $label }
+    try { Save-Url $(if ($pin) { $pin.Zip } else { Get-ZipUrl $rec $latest.Sha }) $zpath 300 $say $label }
     catch { throw ("{0}: couldn't download - {1}" -f $label, (Get-WebWhy $_ $rec)) }
+    if ($pin -and -not (Test-Pin $zpath $pin.Sha256)) { throw ("{0}: REFUSED - the download is not the release we tested (SHA-256 {1}, expected {2}). Nothing was changed." -f $label, (Get-Sha $zpath), $pin.Sha256) }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $un = Join-Path $temp "x"
     try { [IO.Compression.ZipFile]::ExtractToDirectory($zpath, $un) }
     catch { throw ("{0}: couldn't unpack the download - {1}" -f $label, (Get-Why $_)) }
-    $found = @(Find-AddonFolders $un $rec.Repo)
+    $found = @(Find-AddonFolders $un $(if ($pin) { $rec.Name } else { $rec.Repo }))
     if ($found.Count -eq 0) { throw ("{0}: there's no addon in it (no .toc file) - is it a WoW addon's page?" -f $label) }
     # folders that are not ours to replace
     foreach ($f in $found) {
@@ -1656,8 +1672,10 @@ function Add-GitAddon([string]$game, [string]$link, $say) {
   $all = Read-AddonList $game
   $same = @($all | Where-Object { $_.Host -eq $src.Host -and $_.Owner -ieq $src.Owner -and $_.Repo -ieq $src.Repo })
   if ($same.Count -gt 0) { throw ("{0} is in your list already - tick it there and press Install / update ticked." -f $same[0].Name) }
+  $name = $src.Repo
+  foreach ($o in $OURADDONS) { if ($o.Pin -and (Get-AddonKey (ConvertTo-Source $o.Url)) -eq (Get-AddonKey $src)) { $name = $o.Name } }
   $rec = @{ Kind = $src.Kind; Host = $src.Host; Prefix = $src.Prefix; Owner = $src.Owner; Repo = $src.Repo; Branch = $src.Branch
-            Page = $src.Page; Folders = @(); Name = $src.Repo; Version = ""; Sha = ""; Date = ""; Latest = ""; LatestDate = ""
+            Page = $src.Page; Folders = @(); Name = $name; Version = ""; Sha = ""; Date = ""; Latest = ""; LatestDate = ""
             LatestMessage = ""; Installed = ""; Checked = ""; Error = "" }
   & $say ("Adding {0} ..." -f $src.Page) "dim"
   $rec = Install-GitAddon $game $rec $null $all $say
@@ -2921,7 +2939,7 @@ $install = Button "Install / update" (22 + $W - 170) 0 170 $green
 
 # ================================================================== Addons page
 $script:into = $pageAdd
-Label ("Ours and BigWigs are listed: tick them and press Install / update ticked. Any other addon: paste its link (GitHub, Codeberg, octowow.st/git).`n" +
+Label ("Ours, BigWigs and Postie are listed: tick them and press Install / update ticked. Any other addon: paste its link (GitHub, Codeberg, octowow.st/git).`n" +
        "Each goes into Interface\AddOns the right way (the old copy kept in DLL-backups) and is checked for updates every time you open this.") 22 0 $W 44 $fg | Out-Null
 $urlBox = New-Object Windows.Forms.TextBox
 $urlBox.Location = New-Object Drawing.Point(22, 52)
@@ -3496,7 +3514,7 @@ function Show-Addons {
     $m = @($script:addons | Where-Object { $_.Host -eq $src.Host -and $_.Owner -ieq $src.Owner -and $_.Repo -ieq $src.Repo })
     if ($m.Count -gt 0) { [void]$rows.Add($m[0]) }
     elseif ($hidden -contains (Get-AddonKey $src)) { $script:hiddenCount++ }
-    else { [void]$rows.Add(@{ Builtin = $true; Name = $o.Name; Folder = $o.Folder; Url = $o.Url; Page = $src.Page; About = $o.About; Std = $o.Tag; Host = $src.Host; Owner = $src.Owner; Repo = $src.Repo }) }
+    else { [void]$rows.Add(@{ Builtin = $true; Name = $o.Name; Folder = $o.Folder; Folders = @($(if ($o.Folders) { $o.Folders } else { $o.Folder })); Url = $o.Url; Page = $src.Page; About = $o.About; Std = $o.Tag; Host = $src.Host; Owner = $src.Owner; Repo = $src.Repo }) }
   }
   foreach ($r in $script:addons) { if (-not $rows.Contains($r)) { [void]$rows.Add($r) } }
   foreach ($r in $rows) {
@@ -3671,11 +3689,11 @@ function Remove-Picked {
       if ($ourKeys -contains $k) { $hide += $k }
       if ($x.Builtin) {
         if ($r -eq "Yes") {
-          $d = Join-Path $g ("Interface\AddOns\" + $x.Folder)
-          if (Test-Path $d) {
-            Backup-AddonFolder $g $x.Folder $stamp
-            Say ("{0}: removed (a copy is in DLL-backups\AddOns)." -f $x.Folder) "good"
-            if (Test-Path (Join-Path ($g + "\DLL-backups\AddOns\" + $x.Folder + "." + $stamp) ".git")) { Say ("  OctoLauncher put it in: remove it in the launcher's Addons list too, or it comes back.") "warn" }
+          foreach ($xf in @($x.Folders)) {
+            if (-not (Test-Path (Join-Path $g ("Interface\AddOns\" + $xf)))) { continue }
+            Backup-AddonFolder $g $xf $stamp
+            Say ("{0}: removed (a copy is in DLL-backups\AddOns)." -f $xf) "good"
+            if (Test-Path (Join-Path ($g + "\DLL-backups\AddOns\" + $xf + "." + $stamp) ".git")) { Say ("  OctoLauncher put it in: remove it in the launcher's Addons list too, or it comes back.") "warn" }
           }
         } else { Say ("{0}: taken off the list." -f $x.Name) "good" }
       } else { Remove-GitAddon $g $x ($r -eq "Yes") ${function:Say} }

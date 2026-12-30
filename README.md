@@ -18,6 +18,7 @@
 
 - 🔗 **Paste any addon's GitHub link** and it installs (Codeberg and octowow.st/git links work too)
 - ✅ **Ours are listed already**: UpsiUI (formerly pfUI Octo), WhoDidIt, OctoBG, DmorphOcto and BigWigs. Just tick them
+- 📬 **Postie, optional**: the complete mailbox by Apollyx, straight from its [official release page](https://gitlab.com/apollyx/postie-releases) and checked by its SHA-256. UpsiUI's own mailbox steps aside for it
 - 🔔 **Update alerts**: it looks every time you open it, and can pop up when Windows starts. **Update all** in one click
 - 📁 **Always the right folder name**: found by the addon's `.toc`, never `Addon-main`
 - 🛟 **Your old copy is kept** in `DLL-backups`, so there's always a way back
