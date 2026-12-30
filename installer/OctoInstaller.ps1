@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.7.0"
+$VERSION = "3.7.1"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -1362,14 +1362,15 @@ $OURADDONS = @(
   @{ Name = "WhoDidIt"; Folder = "WhoDidIt"; Url = "https://github.com/bdot89/WhoDidIt"; About = "death recaps, meters, rankings" },
   @{ Name = "OctoBG"; Folder = "OctoBG"; Url = "https://github.com/bdot89/OctoBG"; About = "battleground score panel and more" },
   @{ Name = "DmorphOcto"; Folder = "DmorphOcto"; Url = "https://github.com/bdot89/DmorphOcto"; About = "become anything: morphs, mounts, glows" },
-  # (2.2.0, user: "make this a standard addon in the list") Hapto's BigWigs for OctoWoW, not one of ours
-  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" },
   # (3.7.0, 30 Dec 2026) Postie by Apollyx: its official release zip, unmodified (their permission: UPSIUI-PERMISSION.txt in it).
+  # (30 Dec 2026, user: above BigWigs, with the credit and a link) By = who made it, shown beside the name.
   # Pin = the one release we tested, by its SHA-256. A new one: test it, then change Version, Date, Zip and Sha256 here.
-  @{ Name = "Postie"; Folder = "Postie"; Folders = @("Postie", "Postie_Mailbox", "Postie_Diagnostics"); Url = "https://gitlab.com/apollyx/postie-releases"; Tag = "optional"
-     About = "Apollyx's mailbox: drafts, history, C.O.D. rules (UpsiUI's own steps aside)"
+  @{ Name = "Postie"; By = "Apollyx"; Folder = "Postie"; Folders = @("Postie", "Postie_Mailbox", "Postie_Diagnostics"); Url = "https://gitlab.com/apollyx/postie-releases"; Tag = "optional"
+     About = "the complete mailbox by Apollyx: drafts, history, C.O.D. rules (UpsiUI's own steps aside)"
      Pin = @{ Version = "0.6.2"; Date = "2026-12-30T01:39:35Z"; Zip = "https://gitlab.com/apollyx/postie-releases/-/raw/v0.6.2-1.12/Postie-0.6.2-1.12.zip"
-              Sha256 = "A59952D160FE24150B3452C83EA0CC945A15B0E00D81978A2490B2C374A004F1" } }
+              Sha256 = "A59952D160FE24150B3452C83EA0CC945A15B0E00D81978A2490B2C374A004F1" } },
+  # (2.2.0, user: "make this a standard addon in the list") Hapto's BigWigs for OctoWoW, not one of ours
+  @{ Name = "BigWigs"; Folder = "BigWigs"; Url = "https://github.com/bdot89/BigWigs"; About = "boss timers and warnings (Hapto's OctoWoW BigWigs, mirrored from octowow.st)"; Tag = "standard" }
 )
 
 # a pasted link (or owner/repo) -> where it lives
@@ -1409,6 +1410,11 @@ function Get-WebWhy($err, $a) {
   if ($code -eq 404) { return "not found - the link is wrong, or the repository is private or was deleted" }
   if ($code -eq 403 -or $code -eq 429) { return "GitHub's limit for checks this hour is used up (60 an hour without an account) - try again later" }
   return (Get-Why $err)
+}
+# who made an addon of the list that is not ours -> " by Apollyx", else nothing
+function Get-AddonBy($a) {
+  foreach ($o in $OURADDONS) { if ($o.By -and (Get-AddonKey (ConvertTo-Source $o.Url)) -eq (Get-AddonKey $a)) { return " by " + $o.By } }
+  return ""
 }
 # (3.7.0) an addon in $OURADDONS that comes as one tested release zip -> its Pin, else nothing
 function Get-AddonPin($a) {
@@ -2939,7 +2945,7 @@ $install = Button "Install / update" (22 + $W - 170) 0 170 $green
 
 # ================================================================== Addons page
 $script:into = $pageAdd
-Label ("Ours, BigWigs and Postie are listed: tick them and press Install / update ticked. Any other addon: paste its link (GitHub, Codeberg, octowow.st/git).`n" +
+Label ("Ours, Postie by Apollyx and BigWigs: tick them, press Install / update ticked. Any other addon: paste its link (GitHub, Codeberg, octowow.st/git).`n" +
        "Each goes into Interface\AddOns the right way (the old copy kept in DLL-backups) and is checked for updates every time you open this.") 22 0 $W 44 $fg | Out-Null
 $urlBox = New-Object Windows.Forms.TextBox
 $urlBox.Location = New-Object Drawing.Point(22, 52)
@@ -2960,7 +2966,16 @@ $showOurs.LinkBehavior = "HoverUnderline"
 $showOurs.Visible = $false
 $showOurs.Add_LinkClicked({ $g = $dirBox.Text.Trim(); if (Test-GameDir $g) { Set-Hidden $g @(); Show-Addons } })
 $pageAdd.Controls.Add($showOurs)
-$checkedLbl = Label "" (22 + $W - 520) 96 520 22 $dim
+# (30 Dec 2026) Postie's own page, always in sight: Apollyx's link
+$postieLink = New-Object Windows.Forms.LinkLabel
+$postieLink.Location = New-Object Drawing.Point(340, 98)
+$postieLink.AutoSize = $true
+$postieLink.LinkColor = $accent
+$postieLink.LinkBehavior = "HoverUnderline"
+$postieLink.Text = "Postie, created by Apollyx"
+$postieLink.Add_LinkClicked({ try { Start-Process "https://octowow.st/git/vibraloop/Postie-1.12" } catch { } })
+$pageAdd.Controls.Add($postieLink)
+$checkedLbl = Label "" (22 + $W - 400) 96 400 22 $dim
 $checkedLbl.TextAlign = "MiddleRight"
 $addView = New-Object Windows.Forms.ListView
 $addView.CheckBoxes = $true
@@ -3519,7 +3534,7 @@ function Show-Addons {
   foreach ($r in $script:addons) { if (-not $rows.Contains($r)) { [void]$rows.Add($r) } }
   foreach ($r in $rows) {
     if ($r.Builtin) {
-      $it = New-Object Windows.Forms.ListViewItem($r.Name)
+      $it = New-Object Windows.Forms.ListViewItem($r.Name + (Get-AddonBy $r))
       $it.UseItemStyleForSubItems = $false
       $it.Font = $bold
       # (2.5.2, downVote: "Cannot bind argument to parameter 'Path' because it is an empty string") no game folder
@@ -3541,7 +3556,7 @@ function Show-Addons {
       [void]$addView.Items.Add($it)
       continue
     }
-    $it = New-Object Windows.Forms.ListViewItem($(if (@($r.Folders).Count -gt 1) { "{0}  (+{1} more)" -f $r.Name, (@($r.Folders).Count - 1) } else { $r.Name }))
+    $it = New-Object Windows.Forms.ListViewItem($(if (@($r.Folders).Count -gt 1) { "{0}  (+{1} more)" -f ($r.Name + (Get-AddonBy $r)), (@($r.Folders).Count - 1) } else { $r.Name + (Get-AddonBy $r) }))
     $it.UseItemStyleForSubItems = $false
     $it.Font = $bold
     [void]$it.SubItems.Add([string]$r.Version)

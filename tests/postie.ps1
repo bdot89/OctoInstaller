@@ -16,6 +16,7 @@ function Have { return (@(Get-ChildItem $add -Directory | ForEach-Object { $_.Na
 $three = "Postie,Postie_Diagnostics,Postie_Mailbox"
 try {
   Ok ($o.Tag -eq "optional" -and $o.Pin.Sha256 -match '^[0-9A-F]{64}$') "listed as optional, with its SHA-256"
+  Ok ((@($OURADDONS | ForEach-Object { $_.Name }) -join ",") -match ",Postie,BigWigs$" -and (Get-AddonBy (ConvertTo-Source $o.Url)) -eq " by Apollyx" -and (Get-AddonBy (ConvertTo-Source $OURADDONS[0].Url)) -eq "") "above BigWigs, with who made it"
   # copied in by hand before
   New-Item -ItemType Directory (Join-Path $add "Postie") -Force | Out-Null; Set-Content (Join-Path $add "Postie\Postie.toc") "## Version: 0.6.0"
   $r = @(Add-GitAddon $game $o.Url $say)[-1]
