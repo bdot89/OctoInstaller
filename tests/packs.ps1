@@ -64,6 +64,15 @@ try {
   Ok (Off) "an old install without items: switched off, without internet too"
   [void](Install-Packs $game $man $due $false $say)
   Ok ((On) -and (In "items-2")) "and on again once it is whole"
+  # a test build of DMorph in the folder (2 Jan 2027): nothing goes in until the list names another helper
+  $hold = Join-Path $game "DMorph-hold.txt"
+  Set-Content -LiteralPath $hold -Value @("A test build.", (F "DmorphHelper.dll").sha256)
+  $script:order = @(); $threw = ""
+  try { [void](Install-Packs $game $man @("armour-1") $false $say) } catch { $threw = $_.Exception.Message }
+  Ok ($threw -match "test build" -and -not $script:order.Count -and -not (In "armour-1") -and (Test-Path $hold)) "a test build is left alone"
+  $newer = [pscustomobject]@{ baseUrl = $man.baseUrl; packs = $man.packs; extras = @([pscustomobject]@{ id = "helper"; file = (F "NewHelper.dll") }) }
+  Ok (-not (Test-PackHold $game $newer) -and -not (Test-Path $hold)) "a newer helper in the list ends the hold"
+  Ok (-not (Test-PackHold $game $man)) "no file: no hold"
   # dlls.txt: both DLLs, whatever it held (22 Dec 2026: DmorphHelper alone = no paint guard)
   $dl = Join-Path $game "dlls.txt"
   Ok ((@(Get-Content $dl) -join ",") -eq "VanillaHelpers.dll,DmorphHelper.dll" -and (Test-Path (Join-Path $game "VanillaHelpers.dll"))) "no dlls.txt: made with VanillaHelpers and DmorphHelper"

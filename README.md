@@ -24,6 +24,7 @@
 - 🛟 **Your old copy is kept** in `DLL-backups`, so there's always a way back
 - 🧹 **Remove** any addon from the list, with or without deleting it
 - 🔌 **Client DLLs**: SuperWoW, nampower, ClassicAPI, UnitXP and more, each one checked by its SHA-256
+- 🖼️ **HD packs**: sharper graphics for the whole game, with or without DMorph
 - 🎮 **Fresh install?** It also sets up VanillaFixes and a **Play OctoWoW** desktop shortcut
 
 ## ⚡ How easy
@@ -65,10 +66,21 @@ DmorphOcto's models from later expansions (races, armour, weapons, glows, mounts
 - Press **Install**: the packs download from our Cloudflare storage, each file is checked against its SHA-256, and a broken download carries on where it stopped. Unticking a pack you have asks whether to delete it.
 - **Also delete my old DMorph patches** removes the old `patch-?.mpq` files from before the packs (only ours: they hold `DmorphPort.txt`; the server's and pfUI's patches are never touched).
 - **Remove all DMorph packs** takes every DMorph pack and old patch out of `Data` (it asks first). Your addons stay.
-- The packs are named `Data\patch-Z-octo-<pack>.mpq`, so they use **no patch letter**: HD texture packs (Project Reforged's patch-A..E, T) fit beside them. The game loads such names only with DmorphHelper's archive switch, so Install also puts in DmorphHelper and the file `DmorphHelper_Archives.txt` next to WoW.exe.
+- The packs are named `Data\patch-Z-octo-<pack>.mpq`, so they use **no patch letter**. The game loads such names only with DmorphHelper's archive switch, so Install also puts in DmorphHelper and the file `DmorphHelper_Archives.txt` next to WoW.exe.
 - What is in is kept in `DMorph-packs.json` in the game folder.
-- **🖼️ HD pack support (3.2.0): ONLY for players who also use the HD texture patches** (`patch-A` HD characters, `patch-G` HD weapons and items, `patch-U` HD armour). Without it, DMorph's packs overruled them, so the HD look got mixed up or lost. Now **Install** (and the startup check) spots those HD files, renames them `patch-Z-zhd-A/G/U.mpq` so they load after DMorph and **the HD look wins** for the normal races and armour, and adds `patch-Z-zzhd.mpq` (2 MB): the game tables both ship, merged, so every DMorph morph still works. No HD patches = nothing happens. A different version of them is left alone (the log says so). **Remove all DMorph packs** gives the HD patches their own names back.
 - **Pack updates (3.1.0):** when a pack you have gets a newer version, only that pack downloads again. The tab names them ("DMorph pack updates ready: ...") and ticks them; press **Install**. The installer's startup check (the Windows shortcut from **Set up Windows**) puts them in by itself while the game is closed. If the game is open it names them in its pop-up, and DMorph says which packs are due when you log in.
+
+## 🖼️ HD packs tab (3.9.0)
+
+Sharper graphics for the whole game: the world, characters, creatures, spells, sounds and the interface. With or without DMorph's packs.
+
+- Everything is ticked for you (about 10 GB). Untick what you don't want, close the game and press **Install**.
+- In the game, `/hd` switches them on and off.
+- **You have HD Switch 1.2.7?** Press **Install**. What you have is taken over, not downloaded again; what it no longer needs goes to `HD-backups`.
+- **Updates** work as for DMorph's packs: only what changed downloads, and the startup check puts it in while the game is closed.
+- **Remove all HD packs** takes them out. DMorph's packs stay, and the other way round.
+
+Thanks to Project Reforged by Stormhand81 and contributors, and to OctoWoW HD Switch by Mustafa Yaman. Repairs by Upsilon.
 
 ## Fresh install: the whole setup, step by step
 

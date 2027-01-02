@@ -26,7 +26,7 @@ $ErrorActionPreference = "Stop"
 $BOUND = @{}; foreach ($k in $PSBoundParameters.Keys) { $BOUND[$k] = $PSBoundParameters[$k] }   # (3.3.0) for the self-update restart
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $headers = @{ "User-Agent" = "Octo-Installer" }
-$VERSION = "3.8.0"
+$VERSION = "3.9.0"
 $OCTOGIT = "https://octowow.st/git/api/v1/repos/"
 
 # (1.5.0, 25 Nov 2026, code review: "pulls /releases/latest of every DLL, checked only for MZ" - one hacked or broken
@@ -2021,6 +2021,19 @@ function Test-GameRunning([string]$game) {
   }
   return $false
 }
+# (2 Jan 2027) DMorph-hold.txt next to WoW.exe = a test build of DMorph is in this game folder; the file holds the SHA-256 of
+# the helper players had at that time. Nothing of DMorph's packs or helper is touched while packs.json still names that
+# helper. As soon as it names another one (the release is out) the hold is over and the file goes.
+$PACKHOLD = "DMorph-hold.txt"
+$PACKHOLDTEXT = "A test build of DMorph is in this game folder, so nothing was changed. Delete $PACKHOLD next to WoW.exe to go back to the released version."
+function Test-PackHold([string]$game, $man) {
+  $p = Join-Path $game $PACKHOLD
+  if (-not (Test-Path -LiteralPath $p)) { return $false }
+  $was = @(Get-Content -LiteralPath $p | Where-Object { $_ -match '^[0-9A-Fa-f]{64}$' })[0]
+  $x = @($man.extras | Where-Object { $_.id -eq "helper" })[0]
+  if ($was -and $x -and $x.file.sha256 -ine $was) { Remove-Item -LiteralPath $p -Force; return $false }
+  return $true
+}
 function Get-PackManifest {
   if ($PackManifest) { return (Get-Content -LiteralPath $PackManifest -Raw | ConvertFrom-Json) }   # (tests: a local packs.json)
   $r = Invoke-WebRequest -Uri ($PACKSURL + "?t=" + [DateTime]::UtcNow.Ticks) -UseBasicParsing -Headers $headers -TimeoutSec 60
@@ -2058,7 +2071,7 @@ function Find-OldDmorphPatches([string]$game) {
   $data = Join-Path $game "Data"
   if (-not (Test-Path -LiteralPath $data)) { return @() }
   return @(Get-ChildItem -LiteralPath $data -File | Where-Object {
-    $_.Name -match '^patch.*\.mpq$' -and $_.Name -notlike 'patch-Z-octo-*' -and $(try { [Octo.MpqLook]::Has($_.FullName, $PACKMARKER) } catch { $false })
+    $_.Name -match '^patch.*\.mpq$' -and $_.Name -notmatch '^patch-(Z-octo|hd|Z-zhd)-' -and $(try { [Octo.MpqLook]::Has($_.FullName, $PACKMARKER) } catch { $false })
   })
 }
 # The ticked packs plus what they need (core, shared and items always, and first: see $PACKBASE).
@@ -2095,7 +2108,7 @@ function Get-PackFile([string]$url, [string]$dest, [long]$size, [string]$sha, $s
         try {
           $buf = New-Object byte[] (1MB); $done = $from; $tick = [DateTime]::Now; $t0 = [DateTime]::Now; $start = $from
           while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
-            $out.Write($buf, 0, $n); $done += $n
+            $out.Write($buf, 0, $n); $done += $n; $script:packDone = [long]$done   # (the HD tab's bar)
             if (([DateTime]::Now - $tick).TotalSeconds -ge 3) {
               $tick = [DateTime]::Now
               $rate = ($done - $start) / [Math]::Max(1, ([DateTime]::Now - $t0).TotalSeconds)
@@ -2111,7 +2124,7 @@ function Get-PackFile([string]$url, [string]$dest, [long]$size, [string]$sha, $s
       }
     }
     if ((Get-Item -LiteralPath $part).Length -ne $size) { continue }
-    if ((Get-Sha $part) -ne $sha) { Remove-Item -LiteralPath $part; & $say ("  {0}: the file came down damaged - downloading it again..." -f $label) "warn"; continue }
+    if ((Get-HdSha $part) -ne $sha) { Remove-Item -LiteralPath $part; & $say ("  {0}: the file came down damaged - downloading it again..." -f $label) "warn"; continue }
     if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Force }
     Move-Item -LiteralPath $part -Destination $dest
     return
@@ -2144,7 +2157,7 @@ function Install-PackHelper([string]$game, $man, [string]$stamp, $say) {
   $vh = Join-Path $game "VanillaHelpers.dll"
   if (-not (Test-Path -LiteralPath $vh)) {
     Get-PackFile $VHURL $vh $VHSIZE $VHSHA $say "VanillaHelpers"
-    & $say "VanillaHelpers: in (DMorph needs it)." "good"
+    & $say "VanillaHelpers: in (the packs need it)." "good"
   }
   $list = Join-Path $game "dlls.txt"
   $lines = @(); if (Test-Path -LiteralPath $list) { $lines = @(Get-Content -LiteralPath $list) }
@@ -2242,13 +2255,15 @@ function Get-PackMissing([string]$game, $packs, $state) {
 # DmorphOcto too (the Install button; the start-up check only updates the addons you follow).
 function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $say, [bool]$addon = $false) {
   if (Test-GameRunning $game) { throw "Close the game first." }
+  if (Test-PackHold $game $man) { throw $PACKHOLDTEXT }
   $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
   $data = Join-Path $game "Data"
   $packs = Resolve-Packs $man $ids
   $state = Read-PackState $game
   $need = [long](Get-PackMissing $game $packs $state | Measure-Object -Property size -Sum).Sum
   $free = (New-Object IO.DriveInfo((Get-Item -LiteralPath $game).PSDrive.Name)).AvailableFreeSpace
-  if ($need -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB to download, {1:0.0} GB free on that drive." -f ($need / 1GB), ($free / 1GB)) }
+  $all = $need + [long](Get-HdWaiting $game $man | Measure-Object -Property size -Sum).Sum   # (HD packs need some files more beside DMorph)
+  if ($all -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB to download, {1:0.0} GB free on that drive." -f ($all / 1GB), ($free / 1GB)) }
   & $say ("{0} pack(s), {1:0.00} GB to download." -f $packs.Count, ($need / 1GB)) "info"
   Install-PackHelper $game $man $stamp $say
   # (3.3.0, Rag: crash at "Retrieving character list" after a fresh pack install) a fresh install is complete on its own:
@@ -2285,6 +2300,7 @@ function Install-Packs([string]$game, $man, [string[]]$ids, [bool]$removeOld, $s
     foreach ($o in $old) { Remove-Item -LiteralPath $o.FullName -Force; & $say ("Old DMorph patch removed: {0} ({1:0} MB)." -f $o.Name, ($o.Length / 1MB)) "good" }
   }
   Sync-HdPatches $game $man $say
+  try { Sync-HdNames $game $man $say $true } catch { & $say ("HD packs: not finished - {0} Press Install on the HD packs tab to try again." -f $_.Exception.Message) "bad" }
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
   if ($dm -eq "no") { return ("DMorph packs: done ({0} pack(s)), but the DmorphOcto addon is still MISSING (see above)." -f $packs.Count) }
   return ("{1}: done ({0} pack(s)). Start the game as usual." -f $packs.Count, $(if ($dm -eq "in") { "DMorph addon and packs" } else { "DMorph packs" }))
@@ -2302,14 +2318,15 @@ function Remove-Packs([string]$game, $man, [string[]]$ids, $say) {
   Save-PackState $game $state
   try { Write-PackStatus $game (Get-PackDue $game $man) } catch { }
 }
-# Everything DMorph out of Data: every pack, every old DMorph patch, the switch file and the pack list. Addons stay.
-function Clear-AllPacks([string]$game, $say) {
+# Everything DMorph out of Data: every pack, every old DMorph patch, the switch file and the pack list. Addons stay, and
+# so do HD packs (they get the names they have without DMorph; $man = the pack list, when there is one).
+function Clear-AllPacks([string]$game, $say, $man = $null) {
   if (Test-GameRunning $game) { throw "Close the game first." }
   $data = Join-Path $game "Data"
   $n = 0; $mb = 0
   foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.mpq") + @(Find-OldDmorphPatches $game)) { $mb += $f.Length / 1MB; Remove-Item -LiteralPath $f.FullName -Force; $n++ }
   Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-octo-*.part" -ErrorAction SilentlyContinue | Remove-Item -Force
-  Restore-HdPatches $game $say
+  Restore-HdPatches $game $say $man
   Remove-Item -LiteralPath (Join-Path $game $PACKSWITCH), (Join-Path $game $PACKHD) -Force -ErrorAction SilentlyContinue   # (3.5.2: the HD skin too, else the game's own clothes crash it)
   Remove-Item -LiteralPath (Join-Path $game $PACKSTATE) -ErrorAction SilentlyContinue
   & $say ("Purged: {0} DMorph archive(s), {1:0.0} GB freed. The switch files are gone; your addons are untouched." -f $n, ($mb / 1024)) "good"
@@ -2352,7 +2369,7 @@ function Write-PackStatus([string]$game, $due) {
 function Get-HdState([string]$game, $man) {
   $hd = $man.hd
   $r = [pscustomobject]@{ known = $false; found = @(); other = @(); tablesOk = $false }
-  if (-not $hd) { return $r }
+  if (-not $hd -or $man.hdswitch) { return $r }   # (2 Jan 2027: the HD packs of our own list took its place)
   $r.known = $true
   $data = Join-Path $game "Data"
   $need = 0; $have = 0
@@ -2369,7 +2386,7 @@ function Get-HdState([string]$game, $man) {
 }
 function Sync-HdPatches([string]$game, $man, $say) {
   $hd = $man.hd
-  if (-not $hd) { return }
+  if (-not $hd -or $man.hdswitch) { return }
   $data = Join-Path $game "Data"
   $state = Read-PackState $game
   # Each HD file: moved (already renamed), match (the exact version, own name), other (another version) or none.
@@ -2417,16 +2434,493 @@ function Sync-HdPatches([string]$game, $man, $say) {
   }
 }
 # Purge: HD patches get their own names back, the merged tables go. (Rule: patch-Z-zhd-X.mpq <- patch-X.mpq.)
-function Restore-HdPatches([string]$game, $say) {
+# (2 Jan 2027) The HD packs use such names too: Sync-HdNames sees to theirs, only what is left is of this older kind.
+function Restore-HdPatches([string]$game, $say, $man = $null) {
   $data = Join-Path $game "Data"
-  foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-zhd-*.mpq" -ErrorAction SilentlyContinue)) {
+  Sync-HdNames $game $man $say $false
+  $packs = @(Get-HdKnown $game $man | ForEach-Object { Get-HdNames $_ })
+  foreach ($f in @(Get-ChildItem -LiteralPath $data -File -Filter "patch-Z-zhd-*.mpq" -ErrorAction SilentlyContinue | Where-Object { $packs -notcontains $_.Name -and $_.Name -match "^patch-Z-zhd-[A-Z]\.mpq$" })) {
     $orig = Join-Path $data ("patch-" + $f.Name.Substring(12))
     if (-not (Test-Path -LiteralPath $orig)) { Move-Item -LiteralPath $f.FullName -Destination $orig; & $say ("HD patch {0}: its own name is back." -f (Split-Path $orig -Leaf)) "good" }
   }
   Remove-Item -LiteralPath (Join-Path $data "patch-Z-zzhd.mpq") -Force -ErrorAction SilentlyContinue
 }
 
+# ------------------------------------------------------------------ HD packs (2 Jan 2027)
+# Project Reforged's HD graphics with our repairs, switched on and off in the game by DmorphHelper's HD switch. A player
+# can have only these, only DMorph's packs, or both. The list is "hdswitch" in packs.json (a list without it = not out yet),
+# the files lie in the same bucket as DMorph's packs.
+# How they differ from DMorph's packs:
+#   - HD characters and gear must load AFTER DMorph's packs: next to those they have another name (withDmorph) and need
+#     merged game tables (only = "dmorph"), which must not be there without DMorph. Sync-HdNames keeps that right.
+#   - a big file without its small ones (our repairs, the game tables) can break the game. So a pack's files are all
+#     downloaded first (Data\<name>.<sha>.ready), then put in place, the small ones first; taking out goes the other way.
+#   - the helper only loads them with DmorphHelper_HDSwitch.txt next to WoW.exe, and without DMorph's own switch file it
+#     loads nothing but patch-hd-*.
+# What is in has a file of its own, not DMorph-packs.json: an older installer reads that one and knows nothing of HD.
+$HDRECORD = "HD-packs.json"
+$HDSWITCHFILE = "DmorphHelper_HDSwitch.txt"
+$HDKEEP = "HD-backups"                 # in the game folder: what we set aside, never deleted
+$HDNOTOUT = "HD packs aren't out yet."
+# DMorph's packs are in AND on. A DMorph install that stopped halfway is off: the helper then skips every patch-Z-* name,
+# so HD has to keep the names it has alone until DMorph is whole (Sync-PackSwitches says when).
+function Test-HdDmorph([string]$game) { return ((Test-Path -LiteralPath (Join-Path $game "Data\patch-Z-octo-core.mpq")) -and (Test-Path -LiteralPath (Join-Path $game $PACKSWITCH))) }
+function Read-HdRecord([string]$game) {
+  $s = @{}
+  $p = Join-Path $game $HDRECORD
+  if (Test-Path -LiteralPath $p) { try { (Get-Content -LiteralPath $p -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $s[$_.Name] = $_.Value } } catch { } }
+  return $s
+}
+function Save-HdRecord([string]$game, $state) {
+  ($state | ConvertTo-Json -Depth 4) | Set-Content -LiteralPath (Join-Path $game $HDRECORD) -Encoding UTF8
+}
+function New-HdNote($f, [string]$pack, [string]$sha) { return @{ sha256 = $sha; size = $f.size; pack = $pack; only = $f.only; withDmorph = $f.withDmorph } }
+# What the window shows while it works: one line and a bar. The functions only note it here, the HD packs tab draws it.
+$script:packDone = [long]0; $script:hdWork = $null
+function Set-HdWork([string]$text, [long]$done, [long]$of) { $script:packDone = [long]0; $script:hdWork = @{ text = $text; done = $done; of = $of } }
+# Get-Sha in pieces: the window stays alive over a 2 GB file, and Windows' own SHA-256 is three times as fast.
+function Get-HdSha([string]$path, [bool]$count = $false) {   # $count = the bar follows it
+  $sha = New-Object Security.Cryptography.SHA256Cng
+  $in = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+  try {
+    $buf = New-Object byte[] (4MB)
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+      [void]$sha.TransformBlock($buf, 0, $n, $null, 0)
+      if ($count) { $script:packDone += $n }
+      if ($script:uiUp) { [Windows.Forms.Application]::DoEvents() }
+    }
+    [void]$sha.TransformFinalBlock($buf, 0, 0)
+    return ([BitConverter]::ToString($sha.Hash) -replace "-", "")
+  } finally { $in.Close(); $sha.Dispose() }
+}
+function Get-HdFree([string]$game) { return (New-Object IO.DriveInfo((Get-Item -LiteralPath $game).PSDrive.Name)).AvailableFreeSpace }
+function Test-HdRoom([string]$game, [long]$need) {
+  if ($need -le 0) { return }
+  $free = Get-HdFree $game
+  if ($need -gt $free - 1GB) { throw ("Not enough room: {0:0.0} GB needed, {1:0.0} GB free on that drive." -f (($need + 1GB) / 1GB), ($free / 1GB)) }   # (1 GB stays free)
+}
+
+# The files of a pack this player needs: our small ones first, the big ones last (see above). Big = Project Reforged's own,
+# the ones with a name from before ("was").
+function Get-HdFiles($pack, [bool]$dm) {
+  $in = @($pack.files | Where-Object { $dm -or $_.only -ne "dmorph" })
+  return @(@($in | Where-Object { -not $_.was }) + @($in | Where-Object { $_.was }))
+}
+function Get-HdSize($pack, [bool]$dm) { return [long](Get-HdFiles $pack $dm | Measure-Object -Property size -Sum).Sum }
+function Get-HdName($f, [bool]$dm) { if ($dm -and $f.withDmorph) { return $f.withDmorph } return $f.name }
+function Get-HdNames($f) { $f.name; if ($f.withDmorph) { $f.withDmorph } }
+# What Data has of one file: is = "in" (the right one), "check" (its name and size, but never looked into: copied in by
+# hand), "other" (another version) or ""; at = the name it has there.
+function Get-HdLook([string]$game, $f, $state) {
+  $r = @{ is = ""; at = "" }
+  $st = $state[$f.name]
+  foreach ($n in Get-HdNames $f) {
+    $p = Join-Path $game ("Data\" + $n)
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $len = (Get-Item -LiteralPath $p).Length
+    $is = $(if ($len -ne $f.size) { "other" } elseif ($st -and $st.sha256 -eq $f.sha256) { "in" } elseif ($st -and $st.size -eq $len) { "other" } else { "check" })
+    if (-not $r.is -or ($r.is -eq "other" -and $is -ne "other")) { $r.is = $is; $r.at = $n }
+  }
+  return $r
+}
+# HD Switch 1.2.7 (and Project Reforged itself) call the same file patch-<letter>.mpq: its path when one of that size is there.
+function Get-HdWas([string]$game, $f) {
+  if (-not $f.was) { return "" }
+  $p = Join-Path $game ("Data\" + $f.was)
+  if ((Test-Path -LiteralPath $p) -and (Get-Item -LiteralPath $p).Length -eq $f.size) { return $p }
+  return ""
+}
+# A pack on this PC: "in", "update", "part", "check" (all there, copied in by hand), "was" (from HD Switch 1.2.7) or "".
+function Get-HdHave([string]$game, $pack, $state) {
+  $dm = Test-HdDmorph $game
+  $files = @(Get-HdFiles $pack $dm)
+  $there = 0; $good = 0; $named = 0; $new = 0
+  foreach ($f in $files) {
+    $l = Get-HdLook $game $f $state
+    if (-not $l.is) { continue }
+    $there++
+    if ($l.is -ne "other") { $good++ }
+    if ($l.is -eq "check") { $new++ }
+    if ($l.is -eq "in" -and $l.at -eq (Get-HdName $f $dm)) { $named++ }
+  }
+  if (-not $there) {
+    if (@($files | Where-Object { Get-HdWas $game $_ }).Count) { return "was" }
+    return ""
+  }
+  if ($named -eq $files.Count) {
+    # (DMorph's packs taken out by hand: the tables made for them have to go too)
+    if (-not $dm -and @($pack.files | Where-Object { $_.only -eq "dmorph" -and (Test-Path -LiteralPath (Join-Path $game ("Data\" + $_.name))) }).Count) { return "part" }
+    return "in"
+  }
+  if ($good -eq $files.Count) { if ($new) { return "check" } return "part" }
+  if ($there -eq $files.Count) { return "update" }
+  return "part"
+}
+# The ticked packs and what they need, in the list's order.
+function Resolve-HdPacks($man, [string[]]$ids) {
+  $all = @($man.hdswitch.packs)
+  $want = @($ids | Where-Object { $_ })
+  do {
+    $n = $want.Count
+    foreach ($p in $all) { if ($want -contains $p.id) { foreach ($x in @($p.needs)) { if ($x -and $want -notcontains $x) { $want += $x } } } }
+  } while ($want.Count -ne $n)
+  return @($all | Where-Object { $want -contains $_.id })
+}
+# The files that still have to download. Ones copied in by hand or left by 1.2.7 are looked into first, so not counted.
+function Get-HdToGet([string]$game, $packs, $state) {
+  $dm = Test-HdDmorph $game
+  foreach ($p in $packs) { foreach ($f in Get-HdFiles $p $dm) {
+    if ((Get-HdLook $game $f $state).is -in @("in", "check") -or (Get-HdWas $game $f)) { continue }
+    $f
+  } }
+}
+# Packs this PC has with something to do: a newer version in the list, or a part missing.
+function Get-HdDue([string]$game, $man) {
+  $state = Read-HdRecord $game
+  foreach ($p in @($man.hdswitch.packs | Where-Object { $_ })) {
+    if ((Get-HdHave $game $p $state) -notin @("update", "part")) { continue }
+    [pscustomobject]@{ id = $p.id; name = $p.name; size = [long](Get-HdToGet $game @($p) $state | Measure-Object -Property size -Sum).Sum }
+  }
+}
+
+# patch-Z-zhd-<letter>.mpq was also the name of an older idea (see Get-HdState): files of that are not ours.
+function Test-HdOldKind([string]$game) {
+  $state = Read-HdRecord $game
+  return (-not @($state.Keys | Where-Object { $_ -like "*.mpq" }).Count -and (Test-Path -LiteralPath (Join-Path $game "Data\patch-Z-zzhd.mpq")) -and -not (Test-Path -LiteralPath (Join-Path $game $HDSWITCHFILE)))
+}
+# Every HD file we know: from the list, from our record, and last by its name (no internet and nothing written down).
+function Get-HdKnown([string]$game, $man) {
+  if (Test-HdOldKind $game) { return }
+  $seen = @{}
+  $one = { param($pack, $name, $f, [bool]$big) foreach ($n in $name, $f.withDmorph) { if ($n) { $seen[$n] = $true } }
+    [pscustomobject]@{ pack = $pack; name = $name; withDmorph = $f.withDmorph; only = $f.only; size = $f.size; sha256 = $f.sha256; big = $big } }
+  foreach ($p in @($man.hdswitch.packs | Where-Object { $_ })) { foreach ($f in $p.files) { & $one $p.id $f.name $f ([bool]$f.was) } }
+  $state = Read-HdRecord $game
+  foreach ($k in @($state.Keys | Where-Object { $_ -like "*.mpq" -and -not $seen[$_] })) { & $one $state[$k].pack $k $state[$k] ($k -match "^patch-hd-[^HR]\.mpq$") }
+  foreach ($i in @(Get-ChildItem -LiteralPath (Join-Path $game "Data") -File -Filter "patch-*hd-*.mpq" -ErrorAction SilentlyContinue)) {
+    if ($seen[$i.Name] -or $i.Name -notmatch "^patch-(hd|Z-zhd)-([A-Z])(2?)\.mpq$") { continue }
+    $late = $Matches[1] -ne "hd"; $x = $Matches[2].ToUpper(); $two = $Matches[3] -eq "2"
+    if ($two) { & $one $x $i.Name @{ only = $(if ($late) { "dmorph" }) } $false; continue }
+    if ($x -notin @("A", "G", "T")) { if (-not $late) { & $one $x $i.Name @{} ($x -notin @("H", "R")) }; continue }
+    & $one $x "patch-hd-$x.mpq" @{ withDmorph = "patch-Z-zhd-$x.mpq" } $true
+    # (beside DMorph it only works with its tables)
+    if (-not $seen["patch-Z-zhd-${x}2.mpq"]) { & $one $x "patch-Z-zhd-${x}2.mpq" @{ only = "dmorph" } $false }
+  }
+}
+# Those that are in Data, as files.
+function Get-HdThere([string]$game, $known) {
+  foreach ($f in $known) { foreach ($n in Get-HdNames $f) { $p = Join-Path $game ("Data\" + $n); if (Test-Path -LiteralPath $p) { Get-Item -LiteralPath $p } } }
+}
+
+# The ways a file in Data changes (the tests stop an install at every single one of them).
+function Move-HdFile([string]$from, [string]$to) {
+  if (-not (Test-Path -LiteralPath $to)) { Move-Item -LiteralPath $from -Destination $to; return }
+  # over the old one in one step, so there is no moment without it
+  try { [IO.File]::Replace($from, $to, [NullString]::Value) } catch { Remove-Item -LiteralPath $to -Force; Move-Item -LiteralPath $from -Destination $to }
+}
+function Remove-HdFile([string]$path) { Remove-Item -LiteralPath $path -Force }
+function Move-ToHdKeep([string]$game, [string]$path) {
+  $dir = Join-Path $game $HDKEEP
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $to = Join-Path $dir (Split-Path $path -Leaf)
+  if (Test-Path -LiteralPath $to) { $to = Join-Path $dir ("{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), (Split-Path $path -Leaf)) }
+  Move-Item -LiteralPath $path -Destination $to
+}
+# A finished download waits here. The SHA in its name: one of an older list is never taken for the new file.
+function Get-HdStage([string]$game, $f) { return (Join-Path $game ("Data\{0}.{1}.ready" -f $f.name, $f.sha256.Substring(0, 8).ToLower())) }
+function Clear-HdStages([string]$game, $man) {   # $man = keep the ones this list still wants
+  $keep = @($man.hdswitch.packs | Where-Object { $_ } | ForEach-Object { $_.files } | ForEach-Object { Split-Path (Get-HdStage $game $_) -Leaf })
+  Get-ChildItem -LiteralPath (Join-Path $game "Data") -File -Filter "patch-*.ready*" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^(patch-(hd|Z-zhd)-.+\.[0-9a-f]{8}\.ready)(\.part)?$" -and $keep -notcontains $Matches[1] } | Remove-Item -Force
+}
+function Get-HdDownload([string]$game, $man, $f, $say, [string]$label) {
+  $tmp = Get-HdStage $game $f
+  if ((Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -eq $f.size) { return }   # (from the last try, checked then)
+  & $say ("{0}: downloading {1:0} MB..." -f $label, ($f.size / 1MB)) "info"
+  Get-PackFile ($man.baseUrl + $f.key) $tmp $f.size $f.sha256 $say $label
+}
+# One file into its place: $from = the new file (a finished download, or 1.2.7's same one under its old name); without it
+# the right one is in Data already and at most needs its other name. Never there under two names.
+function Set-HdFile([string]$game, $f, [string]$pack, [bool]$dm, [string]$from, $state) {
+  $want = Join-Path $game ("Data\" + (Get-HdName $f $dm))
+  foreach ($n in Get-HdNames $f) {
+    $p = Join-Path $game ("Data\" + $n)
+    if ($p -eq $want -or -not (Test-Path -LiteralPath $p)) { continue }
+    if ((Test-Path -LiteralPath $want) -and ($from -or (Get-HdLook $game $f $state).at -ne $n)) { Remove-HdFile $p } else { Move-HdFile $p $want }
+  }
+  if (-not $from) { return }
+  # (the old note goes first: stopped in between, the new file is looked into instead of downloaded again)
+  if ($state[$f.name]) { $state.Remove($f.name); Save-HdRecord $game $state }
+  Move-HdFile $from $want
+  $state[$f.name] = New-HdNote $f $pack $f.sha256
+  Save-HdRecord $game $state
+}
+# The switch file: there once a pack is completely in, gone with the last HD file.
+function Sync-HdSwitchFile([string]$game, $man) {
+  $p = Join-Path $game $HDSWITCHFILE
+  if (-not @(Get-HdThere $game @(Get-HdKnown $game $man)).Count) { Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; return }
+  if (Test-Path -LiteralPath $p) { return }
+  $state = Read-HdRecord $game
+  if (@($man.hdswitch.packs | Where-Object { $_ -and (Get-HdHave $game $_ $state) -eq "in" }).Count) { Set-Content -LiteralPath $p -Value "HD packs: lets DmorphHelper load Data\patch-hd-*.mpq and switch them in the game. The Octo Installer's HD packs tab makes it and takes it away." -Encoding ASCII }
+}
+# The "dmorph" files missing beside the HD packs this player has (DMorph's packs came after them).
+function Get-HdWaiting([string]$game, $man) {
+  foreach ($p in @($man.hdswitch.packs | Where-Object { $_ })) {
+    if (-not @(Get-HdThere $game @($p.files | Where-Object { $_.only -ne "dmorph" })).Count) { continue }
+    foreach ($f in $p.files) { if ($f.only -eq "dmorph" -and -not (Test-Path -LiteralPath (Join-Path $game ("Data\" + $f.name)))) { [pscustomobject]@{ pack = $p.id; name = $p.name; file = $f; size = $f.size } } }
+  }
+}
+# HD beside DMorph's packs and HD alone need other names (and the "dmorph" files). Puts that right after DMorph's packs came
+# or went, however that happened. $fetch = also download the files DMorph makes necessary; without them the HD packs keep
+# the names they have alone: DMorph's tables then win, which the game can run with. $man may be $null (no internet).
+function Sync-HdNames([string]$game, $man, $say, [bool]$fetch) {
+  $known = @(Get-HdKnown $game $man)
+  if (@(Get-HdThere $game $known).Count) {
+    $dm = Test-HdDmorph $game
+    $state = Read-HdRecord $game
+    if ($dm -and $fetch) {
+      $get = @(Get-HdWaiting $game $man)
+      if ($get.Count) {
+        $miss = [long]($get | Measure-Object -Property size -Sum).Sum
+        & $say ("HD packs: {0} file(s) that go with DMorph's packs ({1:0} MB)." -f $get.Count, ($miss / 1MB)) "info"
+        Test-HdRoom $game $miss
+        $sum = [long]0
+        foreach ($g in $get) { Set-HdWork ("Downloading " + $g.name) $sum $miss; Get-HdDownload $game $man $g.file $say ("HD " + $g.name); $sum += $g.size }
+        foreach ($g in $get) { Set-HdFile $game $g.file $g.pack $dm (Get-HdStage $game $g.file) $state }
+      }
+    }
+    $n = 0
+    foreach ($grp in @($known | Group-Object -Property pack)) {
+      $extra = @($grp.Group | Where-Object { $_.only -eq "dmorph" })
+      $late = $dm -and -not @($extra | Where-Object { -not (Test-Path -LiteralPath (Join-Path $game ("Data\" + $_.name))) }).Count
+      foreach ($f in @($grp.Group | Where-Object { $_.withDmorph })) {
+        $at = @(Get-HdThere $game @($f) | ForEach-Object { $_.Name })
+        if (-not $at.Count -or ($at.Count -eq 1 -and $at[0] -eq (Get-HdName $f $late))) { continue }
+        Set-HdFile $game $f $grp.Name $late "" $state; $n++
+      }
+      if (-not $dm) { foreach ($f in $extra) {
+        $p = Join-Path $game ("Data\" + $f.name)
+        if (Test-Path -LiteralPath $p) { Remove-HdFile $p; $n++ }
+        if ($state[$f.name]) { $state.Remove($f.name); Save-HdRecord $game $state }
+      } }
+    }
+    if ($n) { & $say $(if ($dm) { "HD packs: set up to work together with DMorph's packs." } else { "HD packs: set up to work without DMorph's packs." }) "good" }
+  }
+  Sync-HdSwitchFile $game $man
+}
+
+# ---- what HD Switch 1.2.7 left
+# Its DLL does the job DmorphHelper does now, and the two must never run together. Only its line goes: the rest of dlls.txt
+# stays byte for byte, and the DLL stays in the folder.
+function Remove-HdToggle([string]$game, $say) {
+  $list = Join-Path $game "dlls.txt"
+  if (-not (Test-Path -LiteralPath $list)) { return }
+  $enc = [Text.Encoding]::GetEncoding(28591)   # (one character per byte)
+  $t = $enc.GetString([IO.File]::ReadAllBytes($list))
+  $new = [regex]::Replace($t, '(?im)^(\xEF\xBB\xBF)?[ \t]*(?:[^\r\n#]*[\\/])?HDToggle\.dll[ \t]*(?:\r?\n|\r?\z)', '$1')
+  if ($new -ceq $t) { return }
+  $keep = Join-Path $game $HDKEEP
+  if (-not (Test-Path -LiteralPath $keep)) { New-Item -ItemType Directory -Path $keep | Out-Null }
+  Copy-Item -LiteralPath $list (Join-Path $keep ("dlls.txt." + (Get-Date -Format "yyyyMMdd-HHmmss"))) -Force
+  [IO.File]::WriteAllBytes($list, $enc.GetBytes($new))
+  try { Write-DllCache $game } catch { }
+  & $say "HD Switch's old HDToggle.dll: taken out of dlls.txt, DmorphHelper does its job now (the old dlls.txt is in $HDKEEP)." "good"
+}
+# The very same files under their old names: f.name -> path. Looked into (size is not enough), then renamed, not downloaded.
+function Find-HdWas([string]$game, $packs, $say) {
+  $r = @{}
+  $dm = Test-HdDmorph $game
+  $all = @(foreach ($p in $packs) { foreach ($f in Get-HdFiles $p $dm) { if (Get-HdWas $game $f) { $f } } })
+  if (-not $all.Count) { return $r }
+  & $say ("Checking {0} HD file(s) you have from before ({1:0.0} GB): the right ones are renamed, not downloaded again. This can take a few minutes." -f $all.Count, (($all | Measure-Object -Property size -Sum).Sum / 1GB)) "info"
+  $of = [long]($all | Measure-Object -Property size -Sum).Sum; $sum = [long]0
+  foreach ($f in $all) {
+    & $say ("  {0}..." -f $f.was) "dim"
+    Set-HdWork "Checking the files you have" $sum $of; $sum += $f.size
+    $p = Get-HdWas $game $f
+    if ((Get-HdSha $p $true) -eq $f.sha256) { $r[$f.name] = $p }
+  }
+  return $r
+}
+# 1.2.7's own small packs, and the tables of our first HD tries: ours take their place.
+function Move-HdAside([string]$game, $man, $say) {
+  $data = Join-Path $game "Data"
+  $go = @(foreach ($a in @($man.hdswitch.aside | Where-Object { $_ })) {
+    $p = Join-Path $data $a.name
+    if ((Test-Path -LiteralPath $p) -and (Get-Item -LiteralPath $p).Length -eq $a.size -and (Get-HdSha $p) -eq $a.sha256) { $a.name }
+  })
+  $go += @("patch-hd-zz.mpq", "patch-Z-zzhd.mpq" | Where-Object { Test-Path -LiteralPath (Join-Path $data $_) })
+  foreach ($n in $go) { Move-ToHdKeep $game (Join-Path $data $n); & $say ("{0}: moved to {1}, the new HD packs have what was in it." -f $n, $HDKEEP) "good" }
+}
+# patch-<letter>.mpq files still in Data: the game loads those by itself, always, and over ours. Never touched, only named.
+function Show-HdLetters([string]$game, $man, $say) {
+  $state = Read-HdRecord $game
+  foreach ($p in @($man.hdswitch.packs | Where-Object { $_ })) { foreach ($f in @($p.files | Where-Object { $_.was })) {
+    $i = @(Get-ChildItem -LiteralPath (Join-Path $game "Data") -File -Filter $f.was -ErrorAction SilentlyContinue)[0]
+    if (-not $i) { continue }
+    if ($i.Length -eq $f.size -and (Get-HdHave $game $p $state) -eq "was") { & $say ("{0} from before is still in Data, and the game loads it by itself, even with HD switched off. Tick ""{1}"" and press Install to take it over." -f $i.Name, $p.name) "bad" }
+    elseif ($i.Length -lt 1MB) { & $say ("{0}: a small file of something else (OctoWoW's own login screens have that name), left alone." -f $i.Name) "dim" }
+    else { & $say ("{0} ({1:0} MB) is not one of our files, so it was left alone. But the game loads it by itself and it covers the HD packs: if you don't need it, take it out of the Data folder." -f $i.Name, ($i.Length / 1MB)) "bad" }
+  } }
+}
+
+# The addon with the HD window (/hd). One from 1.2.7 goes to DLL-backups; its settings are in WTF and stay.
+function Install-HdAddon([string]$game, $man, [string]$stamp, $say) {
+  $x = $man.hdswitch.addon
+  if (-not $x) { return }
+  $addons = Join-Path $game "Interface\AddOns"
+  $dst = Join-Path $addons "HDSwitch"
+  $state = Read-HdRecord $game
+  if ((Test-Path -LiteralPath (Join-Path $dst "HDSwitch.toc")) -and $state["addon"] -and $state["addon"].sha256 -eq $x.sha256) { return }
+  $zip = Join-Path $env:TEMP ("HDSwitch." + $stamp + ".zip")
+  $tmp = Join-Path $env:TEMP ("HDSwitch." + $stamp)
+  try {
+    Get-PackFile ($man.baseUrl + $x.key) $zip $x.size $x.sha256 $say "HDSwitch"
+    Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
+    $src = Join-Path $tmp "HDSwitch"
+    if (-not (Test-Path -LiteralPath (Join-Path $src "HDSwitch.toc"))) { throw "HDSwitch.zip has no HDSwitch.toc." }
+    if (-not (Test-Path -LiteralPath $addons)) { New-Item -ItemType Directory -Path $addons -Force | Out-Null }
+    $had = Test-Path -LiteralPath $dst
+    Backup-AddonFolder $game "HDSwitch" $stamp
+    Move-Item -LiteralPath $src -Destination $dst
+  } finally { foreach ($x2 in $zip, $tmp) { if (Test-Path -LiteralPath $x2) { Remove-Item -LiteralPath $x2 -Recurse -Force -ErrorAction SilentlyContinue } } }
+  $state = Read-HdRecord $game
+  $state["addon"] = @{ sha256 = $x.sha256; size = $x.size }
+  Save-HdRecord $game $state
+  & $say $(if ($had) { "HDSwitch addon: updated (the old one is in DLL-backups\AddOns). In the game: /hd." } else { "HDSwitch addon: in. In the game: /hd." }) "good"
+}
+
+# Puts the ticked HD packs (and what they need) in, pack by pack.
+function Install-HdPacks([string]$game, $man, [string[]]$ids, $say) {
+  if (-not $man.hdswitch) { throw $HDNOTOUT }
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  if (Test-PackHold $game $man) { throw $PACKHOLDTEXT }
+  $packs = @(Resolve-HdPacks $man $ids)
+  if (-not $packs.Count) { throw "Tick at least one HD pack." }
+  $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+  # DMorph's packs on or off first: the names below depend on it
+  if (@(Get-ChildItem -LiteralPath (Join-Path $game "Data") -File -Filter "patch-Z-octo-*.mpq").Count) { Sync-PackSwitches $game $man $say }
+  $dm = Test-HdDmorph $game
+  $state = Read-HdRecord $game
+  Clear-HdStages $game $man
+  # files copied in by hand: looked into once, not downloaded again
+  $check = @(foreach ($p in $packs) { foreach ($f in Get-HdFiles $p $dm) { $l = Get-HdLook $game $f $state; if ($l.is -eq "check") { [pscustomobject]@{ f = $f; pack = $p.id; at = $l.at; size = $f.size } } } })
+  if ($check.Count) {
+    & $say ("Checking {0} HD file(s) that are in Data already ({1:0.0} GB). This can take a few minutes, but only this once." -f $check.Count, (($check | Measure-Object -Property size -Sum).Sum / 1GB)) "info"
+    $of = [long]($check | Measure-Object -Property size -Sum).Sum; $sum = [long]0
+    foreach ($c in $check) {
+      & $say ("  {0}..." -f $c.at) "dim"
+      Set-HdWork "Checking the files you have" $sum $of; $sum += $c.size
+      $sha = Get-HdSha (Join-Path $game ("Data\" + $c.at)) $true
+      $state[$c.f.name] = New-HdNote $c.f $c.pack $sha
+      Save-HdRecord $game $state
+      if ($sha -ne $c.f.sha256) { & $say ("  {0} is another version: the right one is downloaded." -f $c.at) "info" }
+    }
+  }
+  $was = Find-HdWas $game $packs $say
+  $todo = @{}; $need = [long]0; $of = [long]0; $sum = [long]0
+  foreach ($p in $packs) {
+    $todo[$p.id] = @(Get-HdFiles $p $dm | Where-Object { (Get-HdLook $game $_ $state).is -ne "in" -and -not $was[$_.name] })
+    foreach ($f in $todo[$p.id]) {
+      $need += $f.size; $of += $f.size
+      $tmp = Get-HdStage $game $f
+      foreach ($x in $tmp, ($tmp + ".part")) { if (Test-Path -LiteralPath $x) { $need -= (Get-Item -LiteralPath $x).Length } }   # (what the last try left)
+    }
+  }
+  Test-HdRoom $game $need
+  & $say ("{0} HD pack(s), {1:0.00} GB to download." -f $packs.Count, ([Math]::Max([long]0, [long]$need) / 1GB)) "info"
+  Set-HdWork "Getting ready" 0 0
+  Install-PackHelper $game $man $stamp $say
+  Remove-HdToggle $game $say
+  try { [void](Install-VanillaFixes $game $env:TEMP $false $say) } catch { & $say ("VanillaFixes: not done - " + $_.Exception.Message) "bad" }
+  Install-HdAddon $game $man $stamp $say
+  $state = Read-HdRecord $game
+  foreach ($p in $packs) {
+    # everything of a pack first, then in with it: stopped at any point, no big file is there without its small ones
+    $i = 0
+    foreach ($f in $todo[$p.id]) {
+      $i++; Set-HdWork ("Downloading " + $p.name) $sum $of; $sum += $f.size
+      Get-HdDownload $game $man $f $say ("{0} ({1} of {2})" -f $p.name, $i, $todo[$p.id].Count)
+    }
+    foreach ($f in Get-HdFiles $p $dm) {
+      if ((Get-HdLook $game $f $state).is -eq "in") {
+        Set-HdFile $game $f $p.id $dm "" $state
+        if ($was[$f.name]) { Remove-HdFile $was[$f.name]; & $say ("  {0}: the same file as {1}, so the second copy is gone." -f $f.was, (Get-HdName $f $dm)) "dim" }
+      } elseif ($was[$f.name]) {
+        Set-HdFile $game $f $p.id $dm $was[$f.name] $state
+        & $say ("  {0} is now {1}." -f $f.was, (Get-HdName $f $dm)) "dim"
+      } else { Set-HdFile $game $f $p.id $dm (Get-HdStage $game $f) $state }
+    }
+    # files of this pack the list no longer names
+    $names = @($p.files | ForEach-Object { $_.name })
+    foreach ($k in @($state.Keys | Where-Object { $state[$_].pack -eq $p.id -and $names -notcontains $_ })) {
+      foreach ($o in @(Get-HdThere $game @([pscustomobject]@{ name = $k; withDmorph = $state[$k].withDmorph }))) { Remove-HdFile $o.FullName }
+      $state.Remove($k); Save-HdRecord $game $state
+    }
+    Sync-HdSwitchFile $game $man
+    & $say ("{0}: in." -f $p.name) "good"
+  }
+  Set-HdWork "Finishing" $of $of
+  Move-HdAside $game $man $say
+  Sync-HdNames $game $man $say $true
+  Show-HdLetters $game $man $say
+  return ("Done: {0} HD pack{1} in. Start the game as usual." -f $packs.Count, $(if ($packs.Count -eq 1) { " is" } else { "s are" }))
+}
+# Takes ticked HD packs out: the big files first, so none is ever there without its small ones.
+function Remove-HdPacks([string]$game, $man, [string[]]$ids, $say) {
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  $state = Read-HdRecord $game
+  foreach ($p in @($man.hdswitch.packs | Where-Object { $_ -and $ids -contains $_.id })) {
+    $by = @($man.hdswitch.packs | Where-Object { @($_.needs) -contains $p.id -and $ids -notcontains $_.id -and (Get-HdHave $game $_ $state) -notin @("", "was") })
+    if ($by.Count) { & $say ("{0}: stays - ""{1}"" needs it." -f $p.name, $by[0].name) "warn"; continue }
+    $files = @(Get-HdFiles $p $true); [array]::Reverse($files)
+    foreach ($f in $files) {
+      foreach ($i in @(Get-HdThere $game @($f))) { Remove-HdFile $i.FullName }
+      if ($state[$f.name]) { $state.Remove($f.name); Save-HdRecord $game $state }
+    }
+    & $say ("{0}: removed." -f $p.name) "good"
+  }
+  Sync-HdSwitchFile $game $man
+}
+# Every HD pack out. DMorph's packs, the addons, the helper (DMorph uses it too) and what we set aside stay.
+function Clear-AllHdPacks([string]$game, $man, $say) {
+  if (Test-GameRunning $game) { throw "Close the game first." }
+  $known = @(Get-HdKnown $game $man)
+  $n = 0; $b = [long]0
+  foreach ($i in @(Get-HdThere $game @($known | Where-Object { $_.big })) + @(Get-HdThere $game @($known | Where-Object { -not $_.big }))) { $b += $i.Length; Remove-HdFile $i.FullName; $n++ }
+  Clear-HdStages $game $null
+  Sync-HdSwitchFile $game $man
+  Remove-Item -LiteralPath (Join-Path $game $HDRECORD) -Force -ErrorAction SilentlyContinue
+  & $say ("Removed: {0} HD file(s), {1:0.0} GB freed. Your addons and DMorph's packs are untouched." -f $n, ($b / 1GB)) "good"
+}
+# The start-up run: the HD packs this player has come up to date by themselves while the game is closed.
+# -> @{ done = names; left = names that wait }
+function Update-HdPacks([string]$game, $man, $say) {
+  $r = @{ done = @(); left = @() }
+  if (-not $man.hdswitch -or -not @(Get-HdThere $game @(Get-HdKnown $game $man)).Count) { return $r }
+  if (Test-PackHold $game $man) { return $r }
+  $mine = @((Read-HdRecord $game).Keys | Where-Object { $_ -like "*.mpq" }).Count -gt 0   # (only copied in by hand: their names are kept right, no more)
+  $due = @(if ($mine) { Get-HdDue $game $man })
+  if (Test-GameRunning $game) { $r.left = @($due | ForEach-Object { $_.name }); return $r }
+  try {
+    Sync-HdNames $game $man $say $true
+    if ($mine) {
+      $now = @(Get-HdDue $game $man)
+      if ($now.Count) { [void](Install-HdPacks $game $man @($now | ForEach-Object { $_.id }) $say) }
+      else {
+        $st = Get-Date -Format "yyyyMMdd-HHmmss"
+        Install-PackHelper $game $man $st $say
+        Remove-HdToggle $game $say
+        Install-HdAddon $game $man $st $say
+      }
+    }
+  } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} HD packs: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
+  $still = @(if ($mine) { Get-HdDue $game $man | ForEach-Object { $_.id } })
+  foreach ($d in $due) { if ($still -contains $d.id) { $r.left += $d.name } else { $r.done += $d.name } }
+  return $r
+}
+
 # -PackCmd (no window): list | old | due | install:<id,id>[:removeold] | remove:<id,id> | purge | hd
+#   and for the HD packs: hdlist | hddue | hdinstall:<id,id> | hdremove:<id,id> | hdpurge
 if ($PackCmd) {
   $g = $(if (Test-GameDir $GameDir) { $GameDir } else { Find-GameDir })
   if (-not $g) { Write-Host "No game folder found (pass -GameDir)."; exit 1 }
@@ -2435,7 +2929,8 @@ if ($PackCmd) {
     $parts = $PackCmd.Split(":")
     switch ($parts[0]) {
       "old" { Find-OldDmorphPatches $g | ForEach-Object { Write-Host ("{0}  {1:0} MB" -f $_.Name, ($_.Length / 1MB)) } }
-      "purge" { Clear-AllPacks $g $sayHost }
+      "purge" { Clear-AllPacks $g $sayHost $(try { Get-PackManifest } catch { $null }) }
+      "hdpurge" { Clear-AllHdPacks $g $(try { Get-PackManifest } catch { $null }) $sayHost }
       default {
         $man = $(if ($PackManifest) { Get-Content -LiteralPath $PackManifest -Raw | ConvertFrom-Json } else { Get-PackManifest })
         $state = Read-PackState $g
@@ -2448,6 +2943,15 @@ if ($PackCmd) {
         elseif ($parts[0] -eq "install") { Write-Host (Install-Packs $g $man ($parts[1].Split(",")) ($parts.Count -gt 2 -and $parts[2] -eq "removeold") $sayHost $true); Resolve-Launcher $g @("vanillahelpers.dll") $sayHost $null }
         elseif ($parts[0] -eq "remove") { Remove-Packs $g $man ($parts[1].Split(",")) $sayHost }
         elseif ($parts[0] -eq "hd") { if (Test-GameRunning $g) { throw "Close the game first." }; Sync-HdPatches $g $man $sayHost; $h = Get-HdState $g $man; Write-Host ("HD patches found: {0}; other versions: {1}; merged tables: {2}" -f ($h.found -join ","), ($h.other -join ","), (Test-Path -LiteralPath (Join-Path $g "Data\patch-Z-zzhd.mpq"))) }
+        elseif ($parts[0] -like "hd*" -and -not $man.hdswitch) { Write-Host $HDNOTOUT }
+        elseif ($parts[0] -eq "hdlist") { $rec = Read-HdRecord $g; $both = Test-HdDmorph $g; foreach ($p in $man.hdswitch.packs) { Write-Host ("{0,-12} {1,-12} {2,7:0} MB  have={3}" -f $p.id, $p.group, ((Get-HdSize $p $both) / 1MB), (Get-HdHave $g $p $rec)) } }
+        elseif ($parts[0] -eq "hddue") {
+          $due = @(Get-HdDue $g $man)
+          if (-not $due.Count) { Write-Host "No HD pack updates due." }
+          foreach ($d in $due) { Write-Host ("{0,-12} {1,-34} {2,7:0} MB" -f $d.id, $d.name, ($d.size / 1MB)) }
+        }
+        elseif ($parts[0] -eq "hdinstall") { Write-Host (Install-HdPacks $g $man ("$($parts[1])".Split(",")) $sayHost); Resolve-Launcher $g @("vanillahelpers.dll") $sayHost $null }
+        elseif ($parts[0] -eq "hdremove") { Remove-HdPacks $g $man ("$($parts[1])".Split(",")) $sayHost }
         else { throw "unknown -PackCmd" }
       }
     }
@@ -2559,7 +3063,9 @@ if ($Notify) {
     if ($state.Count) {
       $prun = Test-GameRunning $GameDir   # (only the game in THIS folder holds the packs back)
       $man = Get-PackManifest
-      $due = Get-PackDue $GameDir $man
+      $hold = Test-PackHold $GameDir $man
+      if ($hold) { $due = @(); $prun = $true }   # (a test build: as if the game were running, nothing goes in)
+      else { $due = Get-PackDue $GameDir $man }
       # DMorph_Ported (the look list + this notice) changes on its own too: 2 MB, put in while the game is closed
       if (-not $prun -and -not $due.Count) {
         $st = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -2579,6 +3085,16 @@ if ($Notify) {
       $packTab = $due.Count -gt 0
     }
   } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} pack check: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
+  # (2 Jan 2027) the HD packs too, for players without DMorph's as well
+  $hdTab = $false
+  try {
+    if (@(Get-ChildItem -LiteralPath (Join-Path $GameDir "Data") -File -Filter "patch-*hd-*.mpq").Count) {
+      if (-not $man) { $man = Get-PackManifest }
+      $h = Update-HdPacks $GameDir $man $quiet
+      foreach ($d in $h.done) { $names += "HD " + $d }
+      foreach ($d in $h.left) { $left += "HD " + $d; $hdTab = $true }
+    }
+  } catch { Add-Content -LiteralPath (Join-Path $env:TEMP "OctoInstaller-notify.log") ("{0} HD pack check: {1} @ line {2}" -f (Get-Date), $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber) }
   $n = $names.Count + $left.Count
   if (-not $n) { exit 0 }
   $ni = New-Object Windows.Forms.NotifyIcon
@@ -2587,7 +3103,7 @@ if ($Notify) {
   $ni.Text = "Octo Installer - updates"
   $ni.Visible = $true
   $open = {
-    Start-Process $script:psexe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Tab {2} -GameDir "{1}"' -f $script:me, $GameDir, $(if ($packTab) { "Packs" } else { "Addons" }))
+    Start-Process $script:psexe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -STA -WindowStyle Hidden -File "{0}" -Tab {2} -GameDir "{1}"' -f $script:me, $GameDir, $(if ($packTab) { "Packs" } elseif ($hdTab) { "HD" } else { "Addons" }))
     [Windows.Forms.Application]::Exit()
   }
   $ni.Add_BalloonTipClicked($open)
@@ -2631,7 +3147,7 @@ $form.Font = $font
 $form.FormBorderStyle = "FixedSingle"
 $form.MaximizeBox = $false
 
-# controls go into $script:into: the window, or one of the two tab pages
+# controls go into $script:into: the window, or one of the tab pages
 $script:into = $form
 function Label($text, $x, $y, $w, $h, $color, $f) {
   $l = New-Object Windows.Forms.Label
@@ -2793,18 +3309,18 @@ $form.Controls.Add($dirBox)
 $browse = Button "Browse..." (22 + $W - 130) 98 130 $accent
 $dirState = Label "" 22 130 $W 22 $dim
 
-# ---- the two tabs: big buttons over a page each
-$tabAdd = Button "Addons" 22 160 210 $accent
-$tabDll = Button "DLLs" 240 160 210 $accent
-$tabPk = Button "DMorph packs" 458 160 210 $accent
-foreach ($t in @($tabAdd, $tabDll, $tabPk)) { $t.Height = 42; $t.Font = $big }
+# ---- the tabs: big buttons over a page each (four of 224 with gaps of 8 = the line under them, edge to edge)
+$tabAdd = Button "Addons" 22 160 224 $accent
+$tabDll = Button "DLLs" 254 160 224 $accent
+$tabPk = Button "DMorph packs" 486 160 224 $accent
+$tabHd = Button "HD packs" 718 160 224 $accent
+foreach ($t in @($tabAdd, $tabDll, $tabPk, $tabHd)) { $t.Height = 42; $t.Font = $big }
 $tabLine = New-Object Windows.Forms.Panel
 $tabLine.Location = New-Object Drawing.Point(22, 202)
 $tabLine.Size = New-Object Drawing.Size($W, 2)
 $tabLine.BackColor = $accent
 $form.Controls.Add($tabLine)
-$tabHint = Label "" 676 172 ($W - 654) 22 $dim
-$tabHint.TextAlign = "MiddleRight"
+
 $pageTop = 216
 function New-Page {
   $p = New-Object Windows.Forms.Panel
@@ -2817,6 +3333,7 @@ function New-Page {
 $pageAdd = New-Page
 $pageDll = New-Page
 $pagePk = New-Page
+$pageHd = New-Page
 $script:uiUp = $true
 
 # ================================================================== DLLs page
@@ -3174,7 +3691,7 @@ $pkInstall.Add_Click({
     Say "" ""; Say $msg $(if ($msg -like "*MISSING*") { "bad" } else { "good" })
     Resolve-Launcher $g @("vanillahelpers.dll") ${function:Say} ${function:Ask-Launcher}
   } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
-  finally { Set-Busy $false; Show-Packs $false; Show-Addons }
+  finally { Set-Busy $false; Show-Packs $false; Show-HdAgain; Show-Addons }
 })
 $pkPurge.Add_Click({
   $g = $dirBox.Text.Trim()
@@ -3186,8 +3703,269 @@ $pkPurge.Add_Click({
   $q = ("Delete every DMorph pack and old DMorph patch ({0:0.0} GB)?`n`nYour addons and the game's own files stay." -f $gb)
   if ([Windows.Forms.MessageBox]::Show($form, $q, "Remove all DMorph packs", "YesNo", "Warning") -ne "Yes") { return }
   Set-Busy $true
-  try { Clear-AllPacks $g ${function:Say} } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
-  finally { Set-Busy $false; Show-Packs $false }
+  try { Clear-AllPacks $g ${function:Say} $script:packMan } catch { Say ("Not done: " + $_.Exception.Message) "bad" }
+  finally { Set-Busy $false; Show-Packs $false; Show-HdAgain }
+})
+
+# ================================================================== HD packs page (2 Jan 2027, the same way: "simple")
+$script:into = $pageHd
+$hdTop = Label "" 22 0 $W 22 $fg
+$hdView = New-Object Windows.Forms.ListView
+$hdView.CheckBoxes = $true
+$hdView.Location = New-Object Drawing.Point(22, 30)
+$hdView.Size = New-Object Drawing.Size($W, 200)
+$hdView.View = "Details"
+$hdView.FullRowSelect = $true
+$hdView.BackColor = $panel
+$hdView.ForeColor = $fg
+$hdView.BorderStyle = "FixedSingle"
+$hdView.HeaderStyle = "Nonclickable"
+$hdView.ShowItemToolTips = $true
+[void]$hdView.Columns.Add("Pack", 420)
+[void]$hdView.Columns.Add("Size", 120)
+[void]$hdView.Columns.Add("Installed", ($W - 22 - 420 - 120))
+$pageHd.Controls.Add($hdView)
+$hdSum = Label "" 22 0 $W 22 $dim
+$hdCredits = Label "" 22 0 $W 22 $dim (New-Object Drawing.Font("Segoe UI", 8.5))
+$hdAll = Button "Everything" 22 0 110 $dim
+$hdNone = Button "Nothing" 140 0 110 $dim
+$hdPurge = Button "Remove all HD packs" (22 + $W - 170 - 8 - 232) 0 232 $red
+$hdInstall = Button "Install" (22 + $W - 170) 0 170 $green
+
+# (2 Jan 2027, user: "TIDY and not flooded with info") this tab has no list of messages: one line and a bar where the other
+# tabs have theirs. Every detail goes into a log file, which "Details" opens.
+$HDLOGFILE = Join-Path $env:TEMP "OctoInstaller-hd.log"
+$script:into = $form
+$hdBox = New-Object Windows.Forms.Panel
+$hdBox.Location = New-Object Drawing.Point(22, 0)
+$hdBox.Size = New-Object Drawing.Size($W, 92)
+$hdBox.BackColor = $panel
+$hdBox.Visible = $false
+$form.Controls.Add($hdBox)
+$script:into = $hdBox
+$hdLine = Label "" 10 0 ($W - 24 - 70) 22 $dim   # (a label's text starts 2 further in: in line with the bar)
+$hdMore = New-Object Windows.Forms.LinkLabel
+$hdMore.Text = "Details"; $hdMore.TextAlign = "TopRight"
+$hdMore.Location = New-Object Drawing.Point(($W - 10 - 70), 0)
+$hdMore.Size = New-Object Drawing.Size(70, 22)
+$hdMore.LinkColor = $accent; $hdMore.ActiveLinkColor = $accent; $hdMore.LinkBehavior = "HoverUnderline"
+$hdMore.Visible = $false
+$hdMore.Add_LinkClicked({ try { Start-Process notepad.exe ('"{0}"' -f $HDLOGFILE) } catch { } })
+$hdBox.Controls.Add($hdMore)
+$hdBar = New-Object Windows.Forms.Panel
+$hdBar.Location = New-Object Drawing.Point(12, 0); $hdBar.Size = New-Object Drawing.Size(($W - 24), 10)
+$hdBar.BackColor = $line; $hdBar.Visible = $false
+$hdFill = New-Object Windows.Forms.Panel
+$hdFill.Location = New-Object Drawing.Point(0, 0); $hdFill.Size = New-Object Drawing.Size(0, 10)
+$hdFill.BackColor = $green
+$hdBar.Controls.Add($hdFill)
+$hdBox.Controls.Add($hdBar)
+function Set-HdBar([bool]$on) {   # the line alone in the middle of its box, or the line and the bar 8 below it
+  $hdBar.Visible = $on
+  $top = [int](($hdBox.Height - 22 - $(if ($on) { 8 + $hdBar.Height } else { 0 })) / 2)
+  $hdLine.Top = $top; $hdMore.Top = $top; $hdBar.Top = $top + 30
+}
+function Set-HdLine([string]$text, [string]$kind) {
+  $hdMore.Visible = $false   # (only after a job, see Start-HdJob)
+  $hdLine.Text = $text
+  $hdLine.ForeColor = $(switch ($kind) { "good" { $green } "warn" { $gold } "bad" { $red } default { $fg } })
+}
+$script:hdFlag = ""   # something in the log needs the player: that in one sentence, and what to do in another
+$script:hdVf = $false  # VanillaFixes is new here (kept until an install is through: the player has to start the game with it)
+function Write-HdLog([string]$text, [string]$kind) {
+  if ($text -like "VanillaFixes: installed*") { $script:hdVf = $true }
+  if ($kind -eq "bad") {
+    $script:hdFlag = "The HD packs are in, but " + $(if ($text -match "OctoLauncher") { "OctoLauncher has VanillaHelpers switched off. Switch it on in its Mods list." }
+      elseif ($text -match "the game loads it by itself") { "another graphics file covers them. Click Details to see which one." } else { "one more step is needed. Click Details to see it." })
+  }
+  try { Add-Content -LiteralPath $HDLOGFILE -Value ("{0}  {1}" -f (Get-Date -Format "HH:mm:ss"), $text) -Encoding UTF8 } catch { }
+  [Windows.Forms.Application]::DoEvents()
+}
+function Show-HdWork {
+  $w = $script:hdWork
+  if (-not $w) { return }
+  $now = [Math]::Min([long]$w.of, [long]($w.done + $script:packDone))   # (both long: with an int first, 5.1 throws above 2 GB)
+  Set-HdLine $(if ($w.of -ge 1GB) { "{0}: {1:0.0} of {2:0.0} GB" -f $w.text, ($now / 1GB), ($w.of / 1GB) }
+    elseif ($w.of) { "{0}: {1:0} of {2:0} MB" -f $w.text, ($now / 1MB), ($w.of / 1MB) } else { $w.text + "..." }) ""
+  $hdFill.Width = $(if ($w.of) { [int]($hdBar.Width * ($now / $w.of)) } else { 0 })
+}
+$hdTimer = New-Object Windows.Forms.Timer
+$hdTimer.Interval = 250
+$hdTimer.Add_Tick({ Show-HdWork })
+# A job of this tab: buttons off, the bar on, then one sentence for what happened and one for what to do ($work returns it).
+function Start-HdJob([string]$head, [scriptblock]$work) {
+  try { if ((Test-Path -LiteralPath $HDLOGFILE) -and (Get-Item -LiteralPath $HDLOGFILE).Length -gt 1MB) { Remove-Item -LiteralPath $HDLOGFILE } } catch { }
+  $script:hdFlag = ""
+  Write-HdLog ("---- {0:d MMM yyyy}, {1}" -f (Get-Date), $head) ""
+  Set-HdWork "Getting ready" 0 0
+  Set-Busy $true
+  Set-HdBar $true; Show-HdWork; $hdTimer.Start()
+  $kind = "good"
+  try {
+    $text = [string](& $work)
+    if ($script:hdFlag) { $text = $script:hdFlag; $kind = "warn" }
+    elseif ($script:hdVf -and $head -eq "Install") { $text = "The HD packs are in. From now on start the game with VanillaFixes, or turn that on in OctoLauncher."; $kind = "warn"; $script:hdVf = $false }
+  } catch {
+    $why = $_.Exception.Message; $kind = "bad"
+    Write-HdLog ("Not done: {0} @ line {1}" -f $why, $_.InvocationInfo.ScriptLineNumber) ""
+    $text = $(if ($why -eq "Close the game first.") { "The game is running. Close it, then try again." }
+      elseif ($why -like "Not enough room*") { $why + " Make some room, then press Install again." }
+      elseif ($why -eq $PACKHOLDTEXT) { "A test build of DMorph is in this game folder, so nothing was changed." }
+      elseif ($why -like "*couldn't download it*") { "The download stopped. Press Install again, it goes on where it was." }
+      else { "It stopped before the end. Press {0} again to go on from there." -f $head })
+  } finally {
+    $hdTimer.Stop(); $script:hdWork = $null; Set-HdBar $false
+    Set-Busy $false
+    Show-HdPacks $false; Show-Addons
+  }
+  Write-HdLog $text ""
+  Set-HdLine $text $kind
+  $hdMore.Visible = $true
+}
+$script:into = $pageHd
+
+$script:hdBusy = $false
+function Get-HdItems { return @($hdView.Items | Where-Object { $_.Tag -and -not $_.Tag.header }) }
+function Get-HdTicked { return @(Get-HdItems | Where-Object { $_.Checked } | ForEach-Object { $_.Tag.id }) }
+function Show-HdSum {
+  $hdSum.Text = ""
+  if (-not $script:packMan.hdswitch) { return }
+  $all = @(Resolve-HdPacks $script:packMan (Get-HdTicked))
+  if (-not $all.Count) { $hdSum.Text = "Nothing ticked."; return }
+  $g = $dirBox.Text.Trim(); $there = Test-GameDir $g
+  $dm = $(if ($there) { Test-HdDmorph $g } else { $false })
+  $sum = [long]($all | ForEach-Object { Get-HdSize $_ $dm } | Measure-Object -Sum).Sum
+  $packs = "{0} pack{1}" -f $all.Count, $(if ($all.Count -ne 1) { "s" } else { "" })
+  $need = $(if ($there) { [long](Get-HdToGet $g $all (Read-HdRecord $g) | Measure-Object -Property size -Sum).Sum } else { $sum })
+  $hdSum.Text = $(if (-not $need) { "Nothing to download - {0}, {1}." -f $packs, (Format-Size $sum) }
+    elseif ($need -eq $sum) { "To download: {0} - {1}." -f (Format-Size $need), $packs }
+    else { "To download: {0} of {1} - {2}." -f (Format-Size $need), (Format-Size $sum), $packs })
+}
+function Sync-HdHeaders {
+  $script:hdBusy = $true
+  foreach ($h in @($hdView.Items | Where-Object { $_.Tag.header })) {
+    $in = @(Get-HdItems | Where-Object { $_.Tag.group -eq $h.Tag.header })
+    $h.Checked = ($in.Count -gt 0 -and @($in | Where-Object { -not $_.Checked }).Count -eq 0)
+  }
+  $script:hdBusy = $false
+}
+function Show-HdPacks([bool]$fetch) {
+  $g = $dirBox.Text.Trim()
+  $why = ""
+  if ($fetch -or -not $script:packMan) { try { $script:packMan = Get-PackManifest } catch { $script:packMan = $null; $why = $_.Exception.Message } }
+  $ticked = @{}; foreach ($it in Get-HdItems) { $ticked[$it.Tag.id] = $it.Checked }
+  $hd = $script:packMan.hdswitch
+  $hdTop.Text = $(if ($hd) { "Tick what you want and press Install (close the game first)." }
+    elseif ($script:packMan) { $HDNOTOUT } else { "Couldn't get the list of HD packs. Click the tab again to try once more." })
+  $hdCredits.Text = $(if ($hd.credits) { "Thanks to: " + $hd.credits } else { "" })
+  if ($why) { Write-HdLog ("Couldn't get the pack list: " + $why) "" }
+  $there = Test-GameDir $g
+  $state = $(if ($there) { Read-HdRecord $g } else { @{} })
+  $dm = $(if ($there) { Test-HdDmorph $g } else { $false })
+  $script:hdBusy = $true
+  $hdView.BeginUpdate()
+  $hdView.Items.Clear()
+  $boldF = New-Object Drawing.Font($hdView.Font, [Drawing.FontStyle]::Bold)
+  $packs = @($hd.packs | Where-Object { $_ })
+  $have = @{}; foreach ($p in $packs) { $have[$p.id] = $(if ($there) { Get-HdHave $g $p $state } else { "" }) }
+  # the first time everything is ticked; later only what this player has
+  $first = -not @($have.Values | Where-Object { $_ -notin @("", "was") }).Count
+  foreach ($grp in @($packs | ForEach-Object { $_.group } | Select-Object -Unique)) {
+    $in = @($packs | Where-Object { $_.group -eq $grp })
+    $h = New-Object Windows.Forms.ListViewItem(("{0}  ({1})" -f $grp, $in.Count))
+    $h.Font = $boldF; $h.ForeColor = $accent; $h.UseItemStyleForSubItems = $true
+    [void]$h.SubItems.Add((Format-Size (($in | ForEach-Object { Get-HdSize $_ $dm } | Measure-Object -Sum).Sum)))
+    [void]$h.SubItems.Add("")
+    $h.Tag = @{ header = $grp }
+    $h.ToolTipText = "Tick or untick the whole group."
+    [void]$hdView.Items.Add($h)
+    foreach ($p in $in) {
+      $it = New-Object Windows.Forms.ListViewItem(("      " + $p.name))
+      $it.UseItemStyleForSubItems = $false
+      [void]$it.SubItems.Add((Format-Size (Get-HdSize $p $dm)))
+      $s = $it.SubItems.Add($(switch ($have[$p.id]) { "in" { "yes" } "update" { "update ready" } "part" { "partly" } "check" { "yes, not checked" } "was" { "yes, from before" } default { "" } }))
+      $s.ForeColor = $(if ($have[$p.id] -eq "in") { $green } else { $gold })
+      $it.Tag = $p
+      $needs = @($packs | Where-Object { @($p.needs) -contains $_.id } | ForEach-Object { """" + $_.name + """" })
+      $it.ToolTipText = $p.description + $(if ($needs.Count) { "`nNeeds " + ($needs -join ", ") + "." } else { "" })
+      $it.Checked = $(if ($ticked.ContainsKey($p.id)) { $ticked[$p.id] } else { $first -or $have[$p.id] -ne "" })
+      [void]$hdView.Items.Add($it)
+    }
+  }
+  foreach ($it in Get-HdItems) { if ($it.Checked) { Set-HdTick $it $true } }   # (what it needs too)
+  $hdView.EndUpdate()
+  $script:hdBusy = $false
+  Sync-HdHeaders
+  Show-HdSum
+  foreach ($b in @($hdAll, $hdNone, $hdInstall)) { $b.Visible = [bool]$hd }   # (no list: nothing to press)
+  $hdPurge.Visible = [bool]($hd -or ($there -and @(Get-HdThere $g @(Get-HdKnown $g $null)).Count))
+  $n = $(if ($hd -and $there) { @(Get-HdDue $g $script:packMan).Count } else { 0 })
+  if ($n) { Set-HdLine ("{0} pack{1} an update. Press Install." -f $n, $(if ($n -eq 1) { " has" } else { "s have" })) "warn" } else { Set-HdLine "" "" }
+}
+# the DMorph tab changed something: HD's sizes and files depend on it
+function Show-HdAgain { if ($hdView.Items.Count) { Show-HdPacks $false } }
+# a tick takes what it needs along, an untick what needs it
+function Set-HdTick($item, [bool]$on) {
+  $item.Checked = $on
+  foreach ($it in Get-HdItems) {
+    if ($it.Checked -eq $on) { continue }
+    if (($on -and @($item.Tag.needs) -contains $it.Tag.id) -or (-not $on -and @($it.Tag.needs) -contains $item.Tag.id)) { Set-HdTick $it $on }
+  }
+}
+$hdView.Add_ItemChecked({
+  param($s, $e)
+  if ($script:hdBusy -or -not $e.Item.Tag) { return }
+  $script:hdBusy = $true
+  if ($e.Item.Tag.header) { foreach ($it in Get-HdItems) { if ($it.Tag.group -eq $e.Item.Tag.header) { Set-HdTick $it $e.Item.Checked } } }
+  else { Set-HdTick $e.Item $e.Item.Checked }
+  $script:hdBusy = $false
+  Sync-HdHeaders
+  Show-HdSum
+})
+function Set-HdTicks([bool]$on) {
+  $script:hdBusy = $true
+  foreach ($it in Get-HdItems) { $it.Checked = $on }
+  $script:hdBusy = $false
+  Sync-HdHeaders; Show-HdSum
+}
+$hdAll.Add_Click({ Set-HdTicks $true })
+$hdNone.Add_Click({ Set-HdTicks $false })
+$hdInstall.Add_Click({
+  if ($script:busyNow) { return }
+  $g = $dirBox.Text.Trim()
+  if (-not (Test-GameDir $g)) { Set-HdLine "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
+  try { $script:packMan = Get-PackManifest } catch { }   # (the newest list, not the one from when the window opened)
+  if (-not $script:packMan.hdswitch) { Show-HdPacks $false; return }
+  $script:hdIds = @(Get-HdTicked)
+  $state = Read-HdRecord $g
+  $script:hdOff = @(Get-HdItems | Where-Object { -not $_.Checked -and (Get-HdHave $g $_.Tag $state) -notin @("", "was") } | ForEach-Object { $_.Tag })
+  if (-not ($script:hdIds.Count + $script:hdOff.Count)) { Set-HdLine "Tick at least one pack first." "warn"; return }
+  if ($script:hdOff.Count) {
+    $dm = Test-HdDmorph $g
+    $q = "You unticked packs you have:`n`n" + (($script:hdOff | ForEach-Object { "  - " + $_.name + " (" + (Format-Size (Get-HdSize $_ $dm)) + ")" }) -join "`n") + "`n`nDelete them?"
+    $r = [Windows.Forms.MessageBox]::Show($form, $q, "HD packs", "YesNoCancel", "Question")
+    if ($r -eq "Cancel") { return }
+    if ($r -ne "Yes") { $script:hdOff = @() }
+  }
+  Start-HdJob "Install" {
+    $g = $dirBox.Text.Trim(); $end = "Nothing was changed."
+    if ($script:hdOff.Count) { Remove-HdPacks $g $script:packMan @($script:hdOff | ForEach-Object { $_.id }) ${function:Write-HdLog}; $end = "Done: the packs you unticked are gone." }
+    if ($script:hdIds.Count) {
+      $end = Install-HdPacks $g $script:packMan $script:hdIds ${function:Write-HdLog}
+      Resolve-Launcher $g @("vanillahelpers.dll") ${function:Write-HdLog} ${function:Ask-Launcher}
+    }
+    return $end
+  }
+})
+$hdPurge.Add_Click({
+  if ($script:busyNow) { return }
+  $g = $dirBox.Text.Trim()
+  if (-not (Test-GameDir $g)) { Set-HdLine "Pick your game folder first - the one with WoW.exe in it." "warn"; return }
+  $files = @(Get-HdThere $g @(Get-HdKnown $g $script:packMan))
+  if (-not $files.Count) { Set-HdLine "There are no HD packs in this game folder." ""; return }
+  $q = ("Delete every HD pack ({0})?`n`nDMorph's packs, your addons and the game's own files stay." -f (Format-Size (($files | Measure-Object -Property Length -Sum).Sum)))
+  if ([Windows.Forms.MessageBox]::Show($form, $q, "Remove all HD packs", "YesNo", "Warning") -ne "Yes") { return }
+  Start-HdJob "Remove all HD packs" { Clear-AllHdPacks $dirBox.Text.Trim() $script:packMan ${function:Write-HdLog}; return "Done: all HD packs are gone." }
 })
 
 # ================================================================== under both pages
@@ -3224,7 +4002,7 @@ function Get-ListHeight($v, [int]$rows) {
   } catch { }
   return ($top + $rh * $rows + 4)
 }
-function Set-Layout([int]$moreRows, [int]$logH) {
+function Set-Layout([int]$moreRows, [int]$logH, [int]$less = 0) {   # $less = that much off the one long list of the other tabs
   $y = 52
   $oursHead.Top = $y; $oursHint.Top = $y; $y += 24
   $viewOurs.Top = $y; $viewOurs.Height = Get-ListHeight $viewOurs $viewOurs.Items.Count; $y += $viewOurs.Height + 12
@@ -3232,10 +4010,15 @@ function Set-Layout([int]$moreRows, [int]$logH) {
   $viewMore.Top = $y; $viewMore.Height = Get-ListHeight $viewMore $moreRows; $y += $viewMore.Height + 8
   $ownHead.Top = $y + 4; $dllBox.Top = $y + 1; $dllAdd.Top = $y; $y += 38
   foreach ($b in @($oursBtn, $none, $dmBtn, $checkBtn, $install)) { $b.Top = $y }
+  $pageDll.Height = $y + 36
+  $y = [Math]::Max([Math]::Min($y, 202), $y - $less)   # (202: four rows are left)
   $pageH = $y + 36
-  $pageDll.Height = $pageH
   $pageAdd.Height = $pageH
   $pagePk.Height = $pageH
+  $pageHd.Height = $pageH
+  foreach ($b in @($hdAll, $hdNone, $hdPurge, $hdInstall)) { $b.Top = $y }
+  $hdCredits.Top = $y - 28; $hdSum.Top = $y - 54
+  $hdView.Height = [Math]::Max(80, $hdSum.Top - 6 - $hdView.Top)
   foreach ($b in @($pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)) { $b.Top = $y }
   $pkOld.Top = $y - 30; $pkSum.Top = $y - 54
   $pkView.Height = [Math]::Max(80, $pkSum.Top - 6 - $pkView.Top)
@@ -3243,20 +4026,28 @@ function Set-Layout([int]$moreRows, [int]$logH) {
   $startupBox.Top = $y - 30
   $addView.Height = [Math]::Max(80, $startupBox.Top - 6 - $addView.Top)
   $y = $pageTop + $pageH + 8
-  $progHead.Top = $y; $shortcut.Top = $y + 2; $shortcut.Left = 22 + $W - $shortcut.PreferredWidth; $y += 24
-  $log.Top = $y; $log.Height = $logH; $y += $logH + 10
+  $progHead.Top = $y; $shortcut.Top = $y; $shortcut.Left = 22 + $W - $shortcut.PreferredWidth; $y += 24
+  $log.Top = $y; $log.Height = $logH
+  $hdBox.Top = $y; $hdBox.Height = $logH; Set-HdBar $hdBar.Visible; $y += $logH + 10
   $footer.Top = $y + 4; $avBtn.Top = $y; $winBtn.Top = $y; $y += 44
   return $y
 }
 # (2.5.0) again whenever your own DLLs change the extras list's rows
+$script:tight = $false   # (a low screen: the tabs differ, Select-Tab fits the window again)
 function Fit-Window {
+  $form.AutoScrollPosition = New-Object Drawing.Point(0, 0); $form.AutoScroll = $false
+  $form.ClientSize = New-Object Drawing.Size((22 + $W + 22), $form.ClientSize.Height)
+  $wide = $form.Width
   $need = Set-Layout $viewMore.Items.Count 92
   $edge = $form.Height - $form.ClientSize.Height
   $room = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - $edge - 8
   if ($need -gt $room) { $need = Set-Layout ([Math]::Max(3, $viewMore.Items.Count - [Math]::Ceiling(($need - $room) / 20))) 92 }
   if ($need -gt $room) { $need = Set-Layout 3 60 }
+  # (2 Jan 2027) still too tall: the tabs with one long list take it off that list, so their buttons stay in sight
+  $script:tight = $need -gt $room
+  if ($script:tight -and $script:curTab -ne "DLLs") { $need = Set-Layout 3 60 ($need - $room) }
   if ($need -gt $room) { $form.AutoScroll = $true; $form.AutoScrollMinSize = New-Object Drawing.Size(0, $need); $need = $room }
-  $form.ClientSize = New-Object Drawing.Size((22 + $W + 22), $need)
+  $form.Size = New-Object Drawing.Size($wide, ($need + $edge))   # (the scroll bar goes into the right margin)
 }
 Fit-Window
 
@@ -3335,7 +4126,7 @@ function Say([string]$text, [string]$kind) {
 $script:curTab = ""
 $script:ready = 0
 function Show-TabLooks {
-  foreach ($t in @(@($tabAdd, "Addons"), @($tabDll, "DLLs"), @($tabPk, "Packs"))) {
+  foreach ($t in @(@($tabAdd, "Addons"), @($tabDll, "DLLs"), @($tabPk, "Packs"), @($tabHd, "HD"))) {
     $b, $name = $t[0], $t[1]
     if ($script:curTab -eq $name) {
       $b.BackColor = $accent; $b.ForeColor = $bg; $b.FlatAppearance.BorderColor = $accent
@@ -3351,12 +4142,17 @@ function Select-Tab([string]$name) {
   $pageAdd.Visible = ($name -eq "Addons")
   $pageDll.Visible = ($name -eq "DLLs")
   $pagePk.Visible = ($name -eq "Packs")
-  if ($name -eq "Packs" -and -not $script:packMan) { Show-Packs $true }
+  $pageHd.Visible = ($name -eq "HD"); $hdBox.Visible = ($name -eq "HD"); $log.Visible = ($name -ne "HD")
+  # (both packs tabs read the one list: whichever opens first gets it)
+  if ($name -eq "Packs" -and -not $pkView.Items.Count) { Show-Packs $false }
+  if ($name -eq "HD" -and -not $hdView.Items.Count) { Show-HdPacks $false }
   Show-TabLooks
+  if ($script:tight) { Fit-Window }
 }
 $tabAdd.Add_Click({ Select-Tab "Addons" })
 $tabDll.Add_Click({ Select-Tab "DLLs" })
 $tabPk.Add_Click({ Select-Tab "Packs" })
+$tabHd.Add_Click({ Select-Tab "HD" })
 
 # ---- the DLLs page
 function Refresh-State {
@@ -3377,7 +4173,10 @@ function Refresh-State {
       $first = -not $script:stateFor
       $script:stateFor = $g
       try { Set-Content -Path $memo -Value $g } catch { }
-      if (-not $first -and $script:packMan) { $pkView.Items.Clear(); Show-Packs $false }
+      if (-not $first -and $script:packMan) {
+        if ($pkView.Items.Count) { $pkView.Items.Clear(); Show-Packs $false }
+        if ($hdView.Items.Count) { $hdView.Items.Clear(); Show-HdPacks $false }
+      }
     }
     try { if (-not $script:iconSet) { $form.Icon = [Drawing.Icon]::ExtractAssociatedIcon((Join-Path $g "WoW.exe")); $script:iconSet = $true } } catch { }
   } elseif ($g) {
@@ -3457,8 +4256,8 @@ $dmBtn.Add_Click({
 })
 $none.Add_Click({ foreach ($v in $views) { foreach ($it in $v.Items) { $it.Checked = $false } } })
 
-$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $dmBtn, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall)
-$form.Add_FormClosing({ if ($script:busyNow -and $_.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) { $_.Cancel = $true; Say "Still working - wait for it to finish, then close the window." "warn" } })
+$busyList = @($install, $checkBtn, $browse, $dllAdd,$oursBtn, $none, $dmBtn, $avBtn, $winBtn, $addBtn, $addCheck, $addOpen, $addRemove, $addUpd, $addUpdAll, $tabAdd, $tabDll, $tabPk, $tabHd, $pkStd, $pkAll, $pkNone, $pkPurge, $pkInstall, $hdAll, $hdNone, $hdPurge, $hdInstall)
+$form.Add_FormClosing({ if ($script:busyNow -and $_.CloseReason -eq [Windows.Forms.CloseReason]::UserClosing) { $_.Cancel = $true; if ($script:curTab -ne "HD") { Say "Still working - wait for it to finish, then close the window." "warn" } } })
 function Set-Busy([bool]$on) {
   $script:busyNow = $on   # (3.1.3) the window stays alive mid-download: one job at a time (right-click menu, tray)
   foreach ($b in $busyList) { $b.Enabled = -not $on }
@@ -3766,7 +4565,7 @@ try { $hg = $dirBox.Text.Trim(); if ($hg -and (Test-Path -LiteralPath (Join-Path
 Refresh-State
 # which tab first: -Tab; else the DLLs when one our addons need is missing; else the Addons
 $first = $Tab
-if ($first -notin @("Addons", "DLLs", "Packs")) {
+if ($first -notin @("Addons", "DLLs", "Packs", "HD")) {
   $first = "Addons"
   foreach ($it in $viewOurs.Items) { if (-not $it.Tag.Optional -and $it.SubItems[1].Text -match "^not installed") { $first = "DLLs" } }
 }
@@ -3802,8 +4601,8 @@ if ($Snapshot) {
   # (screenshots for the README: the window shown for a moment on top, with
   # -SnapshotCheck after a "Check for updates", and copied from the screen)
   $form.StartPosition = "Manual"
-  $form.Location = New-Object Drawing.Point(40, 40)
-  $form.TopMost = $true
+  $form.Location = $(if ($env:OCTO_DRAW -eq "1") { New-Object Drawing.Point(-8000, -8000) } else { New-Object Drawing.Point(40, 40) })   # (drawn, not copied: nothing pops up)
+  $form.TopMost = $env:OCTO_DRAW -ne "1"
   $form.ShowInTaskbar = $false
   $form.Show()
   for ($i = 0; $i -lt 10; $i++) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }

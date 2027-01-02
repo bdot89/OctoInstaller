@@ -1,9 +1,15 @@
-OCTO INSTALLER 2.0.0 - two tabs:
+OCTO INSTALLER 3.9.0 - four tabs:
   Addons: our addons (UpsiUI, WhoDidIt, OctoBG, DmorphOcto), Postie by Apollyx
           (optional, the complete mailbox) and BigWigs are listed - tick and press
           Install / update ticked. Any other addon: paste its GitHub link, press Install addon.
           Checked for updates each time you open it; old copies go to DLL-backups\AddOns.
   DLLs:   as below. WeirdUtils is now optional (unticked); DmorphHelper is in the extras.
+  DMorph packs: DmorphOcto's models, in packs you pick.
+  HD packs: sharper graphics for the whole game (about 10 GB), with or without DMorph.
+          Close the game, press Install. In the game, /hd switches them on and off.
+          You have HD Switch 1.2.7? Press Install: what you have is taken over.
+          Thanks to Project Reforged by Stormhand81 and contributors, and to
+          OctoWoW HD Switch by Mustafa Yaman.
 
 OCTO INSTALLER
 ==================
